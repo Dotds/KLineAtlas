@@ -12,7 +12,8 @@
 | market.js 与 hithink.py | 网页快照、交易时段估算、加密盘口、逐笔与可选官方 A 股接口 |
 | terminal.js 与 monitor.js | 自选、盘口、有限提醒记录、收盘事件去重和多屏资源回收 |
 | server.py | 只读、同源、本机的账户适配层，按白名单提供前端文件。维护静态列表时同步 build.py |
-| demo.js 与 example.csv | 固定种子的合成样本，不能作为供应商质量的证据 |
+| catalog.js 与 perps.js | 真实品种清单、永续 WebSocket 与 REST。内码 .P 和现货分离，新增品种要复核状态、合约类别与价格步长 |
+| demo.js 与 example.csv | 仅供离线回归的固定样本，禁止加入生产打包白名单 |
 | engine.js | 仅使用已收盘前缀，保留每个事件的来源价带、两个触点、确认柱、关联突破和相对量 |
 | chart.js | SVG 渲染、图层与点击定位，限制可视柱数。事件密集时在侧栏显示完整列表 |
 | app.js、style.css 与 index.html | 状态、路由、回放与读图说明。切换来源先取消旧请求，回放冻结外部流 |
