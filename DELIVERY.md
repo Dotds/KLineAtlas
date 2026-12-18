@@ -55,3 +55,12 @@ Python 3.12 运行 7 项离线测试通过，包含 9 种周期的两类响应�
 [工作流](.github/workflows/ci.yml) · [验收报告](TESTING.md) · [实测脚本](live_check.py) · [无价格采样](live-sample.json) · [版本清单](CHANGELOG.md) · [运行与回滚](RUNBOOK.md) · [贡献规范](CONTRIBUTING.md)
 
 自动化覆盖 18 项前端与 7 项本机网关测试、旧版回归、分发文件重建。第一轮 CI 已通过。行情网络检查单独运行。主分支保留代码、设计、文档、样本和构建产物。公开仓库不保存访问令牌、个人导入的行情、私有部署标识和机器缓存。
+
+## 09 · 多市场终端 v0.4.0-alpha.1
+
+- [选源、接入与实测](SOURCES.md)、[同花顺适配器](hithink.py)、[合约测试](test_hithink.py) 和 [本机网关](server.py)。不需要在浏览器保存密钥。
+- [行情层](market.js)、[预警规则](monitor.js)、[行情测试](market.test.mjs)、[预警测试](monitor.test.mjs) 和 [自选与流式采样](check_sources.py)。
+- [终端逻辑](terminal.js)、[入口](index.html)、[样式](style.css)、[交互](app.js) 和 [端到端状态回归](ui.test.mjs)。运行方式与验收范围见 [README](README.md)、[数据契约](DATA.md)、[运行手册](RUNBOOK.md) 与 [测试](TESTING.md)。
+- 单文件 HTML 共 99,947 字节，静态 ZIP 共 99,530 字节。沿用 [检查清单](SHA256SUMS) 和固定打包脚本。12 个文件已发布到仅所有者可访问的静态演示站。无用户行情记录、账户网关或密钥随站点发布。
+
+前述 01 至 08 为早期阶段记录。现版的股票网页参考、自动轮询和多屏范围取代当时的单图限制。产品起点与初版截图保留原样。
