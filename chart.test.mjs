@@ -65,3 +65,12 @@ test('pending retest and failure only become structural events at close',()=>{
     assert.equal(closed.events.find(e=>e.i===72).kind,s?'fail':'hold');
   }
 });
+test('wide, compact and multi-panel candles always fill both directions, including the open bar',()=>{
+  const rows=[{...source[0],o:10,h:13,l:9,c:12},{...source[1],o:12,h:13,l:9,c:10,closed:false}];
+  for(const [width,mini] of [[960,false],[320,false],[390,true]]){
+    const {svg}=view(rows,{width,mini});
+    const bodies=[...svg.matchAll(/<rect [^>]*?fill="([^"]+)" stroke="(var\(--candle-\w+\))"/g)];
+    assert.deepEqual(bodies.map(m=>m[1]),['var(--candle-up)','var(--candle-down)']);
+    assert.ok(bodies.every(m=>m[1]===m[2]));
+  }
+});

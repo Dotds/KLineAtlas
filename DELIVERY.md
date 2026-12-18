@@ -78,3 +78,9 @@ Python 3.12 运行 7 项离线测试通过，包含 9 种周期的两类响应�
 完成紧凑报价、大图、触屏查价、分时双轴、累计均价、三条均线和可变化的盘中解读。保留全部已确认事件，避免把未收盘的变化写入历史。关联提交为 [计算与数据](https://github.com/Dotds/KLineAtlas/commit/527da266b5a43baff31c826632d098b2620a303b) 和 [应用、测试与发布文件](https://github.com/Dotds/KLineAtlas/commit/d5d2df42229fa0cf9739ea2b33c3198abd3c43ca)。
 
 单文件 [KLineAtlas.html](KLineAtlas.html) 132,403 字节，静态包 [KLineAtlas-web.zip](KLineAtlas-web.zip) 133,839 字节，含 10 个 JS、HTML、CSS 和 LICENSE。私人站的部署输入与 ZIP 解压后的 13 个文件逐个比对一致。完整性见 [SHA256SUMS](SHA256SUMS)。回退时使用 v0.5.0-alpha.1 整包。
+
+## 12 · 实心蜡烛与浅绿配色 v0.6.0-alpha.2
+
+[配色与绘制](chart.js) · [样式](style.css) · [图表说明](CHARTS.md) · [测试](TESTING.md)
+
+主图、大图和多屏统一改用实心蜡烛。调整绿色影线和成交量柱，保留价格文字对比度。单文件 132,578 字节，网站 ZIP 134,014 字节，完整性见 [SHA256SUMS](SHA256SUMS)。

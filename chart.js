@@ -46,6 +46,7 @@ globalThis.AtlasChart=(()=>{
     const y=p=>top+(topPrice-p)/(topPrice-bottomPrice)*(bottom-top);
     const live=y(last.c),tick='#64758d',grid='#e7ecf3',blue='#2463d2';
     const tone=up=>up?'var(--up)':'var(--down)';
+    const candle=up=>up?'var(--candle-up)':'var(--candle-down)';
     const ink=tone(line?last.c>=session.base:last.c>=last.o);
     const path=(a,b,c,d,color,extra='')=>`<path d="M${fix(a)} ${fix(b)}L${fix(c)} ${fix(d)}" stroke="${color}" ${extra}/>`;
     const text=(a,b,label,color=tick,anchor='start',extra='')=>`<text x="${fix(a)}" y="${fix(b)}" fill="${color}" text-anchor="${anchor}" ${extra}>${label}</text>`;
@@ -104,7 +105,7 @@ globalThis.AtlasChart=(()=>{
     }
     const lines=[[],[],[]],curve=[],means=[],volBars=[];
     for(let i=start;i<=end;i++){
-      const b=rows[i],a=x(i),rise=b.c>=b.o,c=tone(rise);
+      const b=rows[i],a=x(i),rise=b.c>=b.o,c=candle(rise);
       const w=line?Math.max(.6,Math.min(5,inner/(session.regular?session.length:bars.length)*.71)):Math.max(1,Math.min(22,step-2*gap));
       if(line){
         curve.push(point(a,y(b.c)));
@@ -112,7 +113,7 @@ globalThis.AtlasChart=(()=>{
       }else{
         const first=Math.min(y(b.o),y(b.c)),bh=Math.max(1.25,Math.abs(y(b.o)-y(b.c)));
         svg+=`<g opacity="${b.closed?1:.82}">`+path(a,y(b.h),a,y(b.l),c,'stroke-width="1.15"')
-          +box(a-w/2,first,w,bh,rise&&w>=4&&bh>=3?'white':c,.35,`stroke="${c}" stroke-width="${rise?1.3:.55}"`)+'</g>';
+          +box(a-w/2,first,w,bh,c,.35,`stroke="${c}" stroke-width=".55"`)+'</g>';
         if(visible[3])for(const [k,len] of [5,10,20].entries()){
           const avg=S.average(rows,i,len);
           if(avg!=null)lines[k].push(point(a,y(avg)));
@@ -120,11 +121,11 @@ globalThis.AtlasChart=(()=>{
       }
       if(b.v!=null){
         const height=(vBase-vTop-15)*b.v/vmax;
-        const fill=line&&i>start?tone(b.c>=rows[i-1].c):c;
-        svg+=box(a-w/2,vBase-height,w,height,fill,.3,'opacity=".68"');
+        const volUp=line&&i>start?b.c>=rows[i-1].c:rise;
+        svg+=box(a-w/2,vBase-height,w,height,candle(volUp),.3,'opacity=".68"');
         if(!mini&&visible[4]!==false&&i>=20&&b.v>0){
           const mult=AtlasEngine.volume(rows,i);
-          if(mult>=1.5)volBars.push({i,mult,height,fill});
+          if(mult>=1.5)volBars.push({i,mult,height,fill:tone(volUp)});
         }
       }
     }

@@ -47,8 +47,7 @@ function custom(value,restore=false){
   return symbols.push(s)-1;
 }
 function palette(){
-  document.documentElement.style.setProperty('--up',reverse?'#008879':'#da4a47');
-  document.documentElement.style.setProperty('--down',reverse?'#da4a47':'#008879');
+  document.documentElement.classList.toggle('green-up',reverse);
 }
 try{
   const saved=JSON.parse(localStorage.getItem('atlas.v3'));

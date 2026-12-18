@@ -1,7 +1,8 @@
 
 *{box-sizing:border-box}
- :root{--ink:#17263d;--sub:#67768a;--line:#e3e7ed;--blue:#3358d8;--pale:#eff3ff;--up:#da4a47;--down:#008879;--orange:#a75a13;--mint:#e7f5f1;--amber:#fff3e3}
+ :root{--ink:#17263d;--sub:#67768a;--line:#e3e7ed;--blue:#3358d8;--pale:#eff3ff;--red:#da4a47;--green:#008879;--candle-green:#24a586;--up:var(--red);--down:var(--green);--candle-up:var(--red);--candle-down:var(--candle-green);--orange:#a75a13;--mint:#e7f5f1;--amber:#fff3e3}
 
+:root.green-up{--up:var(--green);--down:var(--red);--candle-up:var(--candle-green);--candle-down:var(--red)}
 body{margin:0;color:var(--ink);background:#f4f6f9;font:14px/1.5 Inter,-apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans CJK SC","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
 
 button,input,select{font:inherit;color:inherit}

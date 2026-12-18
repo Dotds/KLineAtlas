@@ -6,7 +6,7 @@ import {readFileSync} from 'node:fs';
 function app(){
   const read=file=>readFileSync(new URL(file,import.meta.url),'utf8'),el={};
   const document={
-    documentElement:{style:{setProperty(){}}},addEventListener(k,f){this[k]=f},
+    documentElement:{classList:{toggle(name,on){this[name]=on}}},addEventListener(k,f){this[k]=f},
     getElementById(id){
       return el[id]??={value:'',dataset:{},style:{},clientWidth:780,clientHeight:425,
         setAttribute(){},querySelector(){return null},classList:{toggle(){}}};
@@ -199,4 +199,11 @@ test('provisional labels update, pause visibly and reset with a new symbol',()=>
   run("push(1,'paused')");assert.match(el.pulse.innerHTML,/图表暂停/);
   click({asset:9});assert.equal(el.pulse.hidden,true);
   assert.equal(run('study'),null);
+});
+test('color reversal toggles the chart and quote palette together',()=>{
+  const {run,click}=app();
+  const reversed=()=>run("document.documentElement.classList['green-up']");
+  assert.equal(reversed(),false);
+  click({},'color');assert.equal(reversed(),true);
+  click({},'color');assert.equal(reversed(),false);
 });
