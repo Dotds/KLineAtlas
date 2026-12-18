@@ -1,0 +1,26 @@
+name: Verify KLineAtlas
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: Test chart, feeds, engine and replay
+        run: node --test *.test.mjs
+      - name: Check design fixtures and gateway contracts
+        run: |
+          node check.mjs
+          python3 probe.py test
+          python3 -m unittest -v
+      - name: Reproduce standalone files
+        run: |
+          python3 build.py --check
+          sha256sum -c SHA256SUMS
