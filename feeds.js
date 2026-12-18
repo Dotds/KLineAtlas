@@ -68,6 +68,8 @@ globalThis.AtlasFeed = (() => {
   }
   async function json(url,signal) {
     const response=await fetch(url,{signal,cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer'});
+    if (response.status===503&&url.startsWith('./api/'))throw Error('请配置本机账户和依赖，详见仓库运行说明');
+    if (response.status===502&&url.startsWith('./api/'))throw Error('上游行情不可用，请核对权限、代码与网络');
     if (!response.ok) throw Error(response.status===429?'数据源限频，请稍后重试':'行情请求失败（'+response.status+'）');
     if (!response.headers.get('content-type')?.includes('json')) throw Error('此版本未连接本地行情服务');
     return response.json();
