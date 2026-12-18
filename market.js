@@ -126,7 +126,7 @@ globalThis.AtlasMarket=(()=>{
       id=q.full;
     }
     const path=daily.includes(f)?'https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param='+id+','+periods[f]+',,,150,':
-      'https://ifzq.gtimg.cn/appstock/app/kline/mkline?param='+id+','+periods[f]+',,150';
+      'https://ifzq.gtimg.cn/appstock/app/kline/mkline?param='+id+','+periods[f]+(f==='1m'?',,320':',,150');
     return parseBars(await request(path,signal),s,f,id);
   }
   // Run at most one request per job, schedule from completion, dispose late results.
