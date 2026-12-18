@@ -4,6 +4,7 @@ globalThis.AtlasMarket=(()=>{
   const cn=s=>/^\d{6}\.(SH|SZ)$/.test(s);
   const us=s=>/^[A-Z]{1,6}(-[A-Z])?\.US$/.test(s);
   const hk=s=>/^\d{1,5}\.HK$/.test(s);
+  const perp=s=>!!globalThis.AtlasPerps?.has(s);
   const crypto=s=>/^[A-Z0-9]{2,14}USDT$/.test(s);
   const daily=['1d','1w','1M'];
   function ref(s){
@@ -13,7 +14,7 @@ globalThis.AtlasMarket=(()=>{
     if(us(s))return 'us'+sym;
     throw Error('当前代码不支持网页行情');
   }
-  const frames=(s,source='web')=>crypto(s)||source==='broker'?null:s==='XAU_USD'?[]:
+  const frames=(s,source='web')=>crypto(s)||perp(s)||source==='broker'?null:s==='XAU_USD'?[]:
     cn(s)&&source==='web'?['1m','5m','15m','30m','1h',...daily]:daily;
   const isPrice=x=>Number.isFinite(+x)&&+x>0;
   const clocks={};
@@ -34,7 +35,7 @@ globalThis.AtlasMarket=(()=>{
     return 2*u-Date.UTC(+p.year,+p.month-1,+p.day,+p.hour,+p.minute,+p.second);
   }
   function session(s,t=Date.now()){
-    if(crypto(s))return '全天';
+    if(crypto(s)||perp(s))return '全天';
     if(s==='XAU_USD')return '快照';
     const x=clock(s,t),m=+x.hour*60+(+x.minute);
     if(['Sat','Sun'].includes(x.weekday)||m<570||m>=(cn(s)?900:960))return '常规盘外';
@@ -45,6 +46,7 @@ globalThis.AtlasMarket=(()=>{
     if(!q)return '待连接';
     if(q.off)return '中断';
     if(q.t>now+30000)return '时间异常';
+    if(perp(s))return q.snapshot?(now-q.t>45000?'过期':'快照'):(now-q.t>15000?'过期':'推送');
     if(crypto(s))return now-q.t>15000?'过期':'推送';
     if(s==='XAU_USD')return now-q.t>60000?'过期':'快照';
     if(now-q.t>4*86400000)return '过期';

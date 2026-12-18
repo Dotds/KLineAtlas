@@ -13,7 +13,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parent
-STATIC = ("index.html", "style.css", "app.js", "feeds.js", "demo.js", "engine.js", "chart.js", "market.js", "monitor.js", "terminal.js", "example.csv")
+STATIC = ("index.html", "style.css", "app.js", "feeds.js", "catalog.js", "perps.js", "engine.js", "chart.js", "market.js", "monitor.js", "terminal.js")
 FRAMES = {"1m": ("Min_1", "M1"), "5m": ("Min_5", "M5"), "15m": ("Min_15", "M15"),
           "30m": ("Min_30", "M30"), "1h": ("Min_60", "H1"), "4h": ("Min_240", "H4"),
           "1d": ("Day", "D"), "1w": ("Week", "W"), "1M": ("Month", "M")}

@@ -14,21 +14,31 @@ function app(){
   };
   const ctx=vm.createContext({document,AbortController,setTimeout,clearTimeout,setInterval(){},ResizeObserver:class{observe(){}},location:{hostname:'example.invalid'},clearInterval(){}});
   const run=s=>vm.runInContext(s,ctx);
-  for(const [,file] of read('index.html').matchAll(/<script src="([^"]+)"/g))run(read(file));
+  for(const [,file] of read('index.html').matchAll(/<script src="([^"]+)"/g)){
+    if(file==='./app.js'){
+      run(read('demo.js')); // Synthetic fixtures are restricted to tests.
+      run(`const make=AtlasDemo.make;
+        let quoteSink,chartSink;
+        AtlasMarket.subscribe=AtlasMarket.poll=AtlasFeed.connect=()=>()=>{};
+        AtlasPerps.subscribe=(s,send)=>{quoteSink=send;return ()=>{}};
+        AtlasPerps.connect=(s,f,send)=>{chartSink=send;return ()=>{}};
+        const fixture=()=>chartSink({state:'stream',lag:70,note:'test',rows:make(0,3,0)})`);
+    }
+    run(read(file));
+  }
   const click=(dataset,id)=>document.click({target:{closest:()=>({dataset,id})}});
-  run('M.subscribe=()=>()=>{};M.poll=()=>()=>{}');
   return {el,run,click,read};
 }
 test('screen to event, hide future prices, compare failure, toggle layers',()=>{
   const {run,el,click}=app();
-  click({page:1});click({filter:'up'});
+  run('fixture()');click({page:1});click({filter:'up'});
   assert.match(el.scanner.innerHTML,/data-index="66"/);
   click({review:0,index:66,key:'up',zone:52});
   assert.equal(el.cursor.textContent,'67 / 80');
   assert.equal(run('focus.kind'),'up');
   assert.doesNotMatch(el.graph.innerHTML,/回踩守住/);
   run('seek(73)');assert.equal(run('focus.kind'),'hold');
-  click({mode:1});assert.equal(run('focus.kind'),'fail');
+  run('rows=make(0,3,1);seek(73)');assert.equal(run('focus.kind'),'fail');
   click({},'tags');assert.doesNotMatch(el.graph.innerHTML,/data-event/);
 });
 test('changing to unconfigured stock clears sample and old events',()=>{
@@ -37,7 +47,7 @@ test('changing to unconfigured stock clears sample and old events',()=>{
   assert.equal(run('count'),0);
   assert.match(el.status.textContent,/server.py/);
   assert.doesNotMatch(el.graph.innerHTML,/data-event/);
-  click({feed:'demo'});assert.equal(run('count'),80);
+  click({asset:9});run('fixture()');assert.equal(run('count'),80);
   assert.equal(run("custom('<bad>')"),-1);
   assert.equal(run("custom('00700.HK')"),4);
 });
@@ -54,38 +64,35 @@ test('local file input uses the original time base, rejects bad replacements',as
 });
 test('late updates from an old stream do not override the new chart',()=>{
   const {run,click}=app();
-  run('let cb;AtlasFeed.connect=(s,f,send)=>{cb=send;return ()=>{}}');
+  run('let cb;P.connect=(s,f,send)=>{cb=send;return ()=>{}}');
   click({feed:'market'});run("cb({state:'stream',note:'test',rows:make(0,3,1)})");
   click({},'prev');assert.equal(run('count'),79);
   run("cb({state:'paused',note:'stale'})");
   assert.equal(run('count'),79);
-  click({feed:'demo'});run("cb({state:'paused',note:'stale'})");
-  assert.equal(run('count'),80);
+  click({asset:1});run("cb({state:'paused',note:'stale'})");
+  assert.equal(run('count'),0);
 });
-
-test('six demo panels expand to the selected symbol and follow replay',()=>{
+test('six real-market panels expand to the selected instrument',()=>{
   const {run,click,el}=app();
-  run('seek(66)');click({page:3});click({layout:6});
+  run("fixture();P.connect=(s,f,send)=>{send({state:'stream',note:'test',rows:make(0,3,0)});return ()=>{}}");
+  click({page:3});click({layout:6});
   assert.equal(run('panelCache.size'),6);
-  assert.equal(run('panelCache.get(3).bars.length'),66);
   assert.match(el.plot5.innerHTML,/<svg/);
   click({focus:'2'});
-  assert.equal(run('code()'),'600519.SH');
+  assert.equal(run('code()'),'XAUUSDT.P');
   assert.equal(run('page'),0);
-  assert.equal(run('count'),66);
   assert.equal(run('panelCache.size'),0);
 });
 test('entering replay clears live depth and suspends crossing alerts',()=>{
   const {run,el,click}=app();
-  run("AtlasFeed.connect=(s,f,send)=>{send({state:'stream',note:'test',rows:make(0,3,0)});return ()=>{}}");
-  click({feed:'market'});
-  run("book={bids:[[199,2]],asks:[[201,1]],t:Date.now()};bookTime=book.t;targets.BTCUSDT=200;processQuote(code(),{t:Date.now(),price:199})");
+  run('fixture()');
+  run("book={bids:[[199,2]],asks:[[201,1]],t:Date.now()};bookTime=book.t;targets[code()]=200;processQuote(code(),{t:Date.now(),price:199})");
   click({pane:'book'});
   assert.match(el.tape.innerHTML,/价差/);
   click({},'prev');
   assert.doesNotMatch(el.tape.innerHTML,/价差/);
-  run("processQuote('BTCUSDT',{t:Date.now(),price:201})");
-  assert.equal(run('alerts.length'),0);assert.equal(run('targets.BTCUSDT'),200);
+  run("processQuote(code(),{t:Date.now(),price:201})");
+  assert.equal(run('alerts.length'),0);assert.equal(run('targets[code()]'),200);
   assert.equal(run("connection"),'frozen');
 });
 test('fresh crossed quotes fire once, no alerts across an outage',()=>{
@@ -111,7 +118,52 @@ test('web snapshots survive an unavailable history, without a synthetic chart',(
 test('duplicate multi-chart symbols and main chart share a single stream',()=>{
   const {run,click,el}=app();
   run("let starts=0;AtlasFeed.connect=(s,f,send)=>{starts++;send({state:'stream',note:'test',rows:make(0,3,0)});return ()=>{}};panels=[0,0,8,8];panelPeriod=3");
-  click({feed:'market'});click({page:3});
+  click({asset:0});click({page:3});
   assert.equal(run('starts'),2);
   for(let j=0;j<4;j++)assert.match(el['plot'+j].innerHTML,/<svg/);
+});
+
+test('first load subscribes to all 13 perpetuals with no simulated prices or demo entry',()=>{
+  const {run,el,read}=app();
+  assert.equal(run('feed'),'market');assert.equal(run('code()'),'BTCUSDT.P');
+  assert.equal(run('count'),0);assert.match(el.status.textContent,/BTCUSDT/);
+  assert.doesNotMatch(el.graph.innerHTML,/<svg/);
+  assert.doesNotMatch(read('index.html')+read('app.js')+read('terminal.js'),/AtlasDemo|demo\.js|示例行情|返回示例|对比后续走势/);
+  el.market.value=6;run('renderList()');assert.equal(el.num.textContent,13);
+  for(const s of run('P.keys'))assert.ok(el.list.innerHTML.includes(s.slice(0,-2)));
+  assert.equal(run("custom('BTCUSDT')"),9);
+  assert.equal(run("custom('NVDA.US')"),1);
+  assert.equal(run("symbols[custom('NVDAUSDT')]"),'NVDAUSDT.P');
+  assert.equal(run("priceFor('MONUSDT.P',.001256)"),'0.001256');
+});
+test('mark and aggregate tape cannot overwrite last price, spot has its own target',()=>{
+  const {run,el,click}=app();
+  run("fixture();const now=Date.now();targets.BTCUSDT=10;quoteSink({kind:'quote',s:code(),value:{price:9,t:now,prev:10}});quoteSink({kind:'quote',s:code(),value:{price:11,t:now,prev:10}});quoteSink({kind:'mark',s:code(),value:{price:13,index:14,t:now,rate:.0001}});showQuotes()");
+  assert.equal(run('alerts.length'),0);
+  assert.match(el.contractStats.innerHTML,/13\.00/);assert.match(el.price.innerHTML,/11\.00/);
+  click({pane:'book'});assert.match(el.tape.innerHTML,/聚合成交/);
+  click({asset:0});assert.equal(run('code()'),'BTCUSDT');assert.equal(el.contractStats.hidden,true);
+  assert.doesNotMatch(el.price.innerHTML,/11\.00/);assert.doesNotMatch(el.tape.innerHTML,/聚合成交/);
+});
+test('clearing custom symbols preserves built-in perpetuals and a failed connection stays empty',()=>{
+  const {run,click,el}=app();
+  run("custom('SOLUSDT');chartSink({state:'paused',note:'offline'})");
+  assert.equal(run('count'),0);assert.doesNotMatch(el.graph.innerHTML,/<svg/);
+  click({},'clear');
+  assert.equal(run("symbols.length"),22);assert.equal(run("symbols.includes('CRCLUSDT.P')"),true);
+});
+
+test('new trades update the perpetual price and late tickers cannot roll it back',()=>{
+  const {el,run}=app();
+  run("const t=Date.now();quoteSink({kind:'trade',s:code(),value:{price:111.1,t,seq:10}});quoteSink({kind:'quote',s:code(),value:{price:109,prev:100,t:t-900}});showQuotes()");
+  assert.match(el.price.innerHTML,/111\.10/);
+  assert.match(el.price.innerHTML,/11\.10%/);
+  assert.equal(run("priceFor('MONUSDT.P',.00854)"),'0.008540');
+});
+test('replacing an unclosed candle reuses analysis until the actual close',()=>{
+  const {run}=app();
+  run("const data=make(0,3,0);data.at(-1).closed=false;const prev=analyseBars(data,code());const update=closed=>analyseBars([...data.slice(0,-1),{...data.at(-1),closed}],code())");
+  assert.equal(run('prev===update(false)'),true);
+  assert.equal(run('prev===update(true)'),false);
+  assert.equal(run("prev===analyseBars(data,'MONUSDT.P')"),false);
 });

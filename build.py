@@ -1,5 +1,4 @@
 """Build and check the standalone page and static zip from a strict file list."""
-from base64 import b64encode
 import hashlib
 import io
 import sys
@@ -23,8 +22,6 @@ def outputs():
         if name.endswith(".js"):
             page = page.replace(f'<script src="./{name}"></script>', "<script>"+files[name].decode()+"</script>")
     page = page.replace('<link rel="stylesheet" href="./style.css">', "<style>"+files["style.css"].decode()+"</style>")
-    page = page.replace('href="./example.csv" download', 'href="data:text/csv;base64,'+
-                        b64encode(files["example.csv"]).decode()+'" download="example.csv"')
     page += "\n<!--\n"+files["LICENSE"].decode()+"-->\n"
     if 'src="./' in page or 'href="./' in page:
         raise RuntimeError("Unexpected external resource in standalone page")

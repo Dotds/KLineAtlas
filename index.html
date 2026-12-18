@@ -4,30 +4,30 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light">
-<title>烛图 KLineAtlas · 多市场读图工作台</title>
+<title>烛图 KLineAtlas · 永续与多市场行情</title>
 <link rel="stylesheet" href="./style.css">
 </head>
 <body>
 <header>
 <div class="brand"><svg viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="10" fill="#3358d8"/><path d="M9 14v15m9-20v15m9-19v15" stroke="#fff" stroke-width="1.6"/><path d="M9 17v9m9-14v9m9-13v9" stroke="#fff" stroke-width="5" stroke-linecap="round"/></svg>KLineAtlas <em>烛图</em></div>
 <nav><button data-page="0" class="on">看盘</button><button data-page="3">多屏</button><button data-page="1">信号筛选</button><button data-page="2">数据源</button></nav>
-<div class="navEnd"><button id="kind" class="flag" data-page="2">示例数据</button><button class="bt" id="color">涨跌配色 <span class="up">↑</span><span class="down">↓</span></button></div>
+<div class="navEnd"><button id="kind" class="flag" data-page="2">连接中</button><button class="bt" id="color">涨跌配色 <span class="up">↑</span><span class="down">↓</span></button></div>
 </header>
 <main>
 <div class="workbar between">
-  <div class="tool" id="choices"><button data-feed="demo">示例行情</button><button data-feed="market">连接行情</button><button id="import">导入 CSV</button><input hidden id="file" type="file" accept=".csv,text/csv"></div>
-  <div class="row"><span id="status" role="status"></span><button id="reload" hidden>刷新 ↻</button></div>
+  <div class="tool" id="choices"><button data-feed="market">实时行情</button><button data-page="2" id="manage">添加品种</button><button id="import">导入 CSV</button><input hidden id="file" type="file" accept=".csv,text/csv"></div>
+  <div class="row"><span id="status" role="status"></span><button id="reload" hidden>重新连接</button></div>
 </div>
 <button id="toast" hidden role="status"></button><div id="notice" role="alert" hidden></div>
 <section id="desk">
 <aside id="watch" class="panel">
-<div class="sectionbar"><h2>观察列表<span class="count" id="num"></span></h2><select id="market" class="market" aria-label="市场筛选"></select></div>
+<div class="sectionbar"><h2>自选行情<span class="count" id="num"></span></h2><select id="market" class="market" aria-label="市场筛选"></select></div>
 <label class="search"><svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="8" cy="8" r="5.4"/><path d="m12 12 5 5"/></svg><input type="search" placeholder="名称或代码" id="search" aria-label="搜索名称或代码"></label>
 <div id="list"></div><div class="group" id="listNote">涨跌按已加载区间计算</div>
 </aside>
 <article class="panel" id="plotBox">
 <div class="ticker"><div class="between"><div class="row"><span class="token" id="token"></span><span id="symbol" class="symbol"></span><span class="small" id="exchange"></span></div><select id="picker" aria-label="切换标的"></select><button class="small sourceText" data-page="2" id="source"></button></div>
-<div class="between"><div class="rate" id="price"></div><div class="row zoom"><button class="bt" id="out" aria-label="缩小">−</button><button class="bt" id="in" aria-label="放大">＋</button></div></div><div id="liveMeta" class="small" hidden></div></div>
+<div class="between"><div class="rate" id="price"></div><div class="row zoom"><button class="bt" id="out" aria-label="缩小">−</button><button class="bt" id="in" aria-label="放大">＋</button></div></div><div id="liveMeta" class="small" hidden></div><div id="contractStats" hidden></div></div>
 <div class="bars"><div class="tool" id="periods"></div><button class="tagBtn" id="tags"><svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 6l8-4 8 4-8 4zM2 10l8 4 8-4M2 14l8 4 8-4"/></svg><span>标记</span></button></div>
 <div class="ohlc" id="ohlc"></div>
 <div id="graph" aria-label="价格图，左右键逐根回放" tabindex="0"></div>
@@ -42,9 +42,10 @@
 <section id="sources" hidden></section>
 <section id="screens" hidden></section>
 </main>
-<footer class="between"><span>烛图  ·  0.4.0 α　·　仅供研究，不构成投资建议</span><button data-page="2">数据说明 ↗</button></footer>
+<footer class="between"><span>烛图  ·  0.5.0 α　·　仅供研究，不构成投资建议</span><button data-page="2">数据说明 ↗</button></footer>
 <script src="./feeds.js"></script>
-<script src="./demo.js"></script>
+<script src="./perps.js"></script>
+<script src="./catalog.js"></script>
 <script src="./engine.js"></script>
 <script src="./chart.js"></script>
 <script src="./market.js"></script>

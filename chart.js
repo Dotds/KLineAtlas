@@ -8,7 +8,7 @@ globalThis.AtlasChart=(()=>{
     return ['l','h'].map(side=>result.zones.filter(z=>z.side===side)
       .sort((a,b)=>Math.abs(a.low+a.high-2*close)-Math.abs(b.low+b.high-2*close))[0]);
   }
-  function draw({rows,result,focus,width,height,limit,line=false,visible=[true,true,true,true]}) {
+  function draw({rows,result,focus,width,height,limit,line=false,format=fmt,visible=[true,true,true,true]}) {
     const W=Math.max(250,width),H=Math.max(300,height),left=16,right=W-85;
     const start=Math.max(0,rows.length-limit),bars=rows.slice(start),last=bars.at(-1);
     const step=(right-left)/Math.max(bars.length,Math.min(limit,32));
@@ -27,7 +27,7 @@ globalThis.AtlasChart=(()=>{
     for(let j=0;j<=n;j++){
       const price=max-j*span/n,h=y(price);
       svg+=path(left,h,right,h,grid);
-      if(Math.abs(h-y(last.c))>=19)svg+=text(right+9,h+4,fmt(price));
+      if(Math.abs(h-y(last.c))>=19)svg+=text(right+9,h+4,format(price));
     }
     const timed=last.t-bars[0].t<86400000;
     for(let i=start;i<rows.length;i+=Math.max(1,Math.ceil(85/step))){
@@ -67,7 +67,7 @@ globalThis.AtlasChart=(()=>{
       if(points.length)svg+='<polyline clip-path="url(#priceArea)" points="'+points.join(' ')+'" stroke="'+c+'" fill="none" stroke-width="1.6" stroke-linejoin="round"/>';
     const live=y(last.c),ink=last.c>=last.o?'var(--up)':'var(--down)';
     svg+=path(left,live,right,live,ink,'stroke-dasharray="3 4"')+box(right,live-10,82,20,ink,4)
-      +text(right+41,live+4,fmt(last.c),'white','text-anchor="middle" font-weight="600"');
+      +text(right+41,live+4,format(last.c),'white','text-anchor="middle" font-weight="600"');
     const {events}=result;
     const labels=[];
     if(visible[2])for(const e of [focus,...events.filter(major).reverse()]){

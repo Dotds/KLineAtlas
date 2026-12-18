@@ -347,3 +347,53 @@ main{padding-top:15px}
 }
 @media(max-width:490px){.brand em{display:none}header{padding:0 9px;gap:5px}nav{gap:9px}#kind{letter-spacing:-.5px}.navEnd{margin-left:auto}}
 @media(max-width:350px){nav{gap:6px}nav button{font-size:11px}}
+
+/* Perpetual instruments keep the entire exchange symbol visible. */
+#contractStats:not([hidden]){display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:13px 0 0;padding:11px 0 0;border-top:1px solid var(--line)}
+#contractStats span{font-size:12px;color:#5b6c84}
+#contractStats b{display:block;margin-top:3px;color:var(--ink);font-size:14px;font-weight:600;white-space:nowrap;letter-spacing:-.2px}
+.contracts{display:flex;flex-wrap:wrap;gap:7px;margin-top:16px}
+.contracts button{font-size:13px;padding:6px 10px;color:var(--blue)}
+#list .qrow{grid-template-columns:minmax(0,1fr) auto auto;gap:6px;align-items:center;padding:10px 12px}
+#list .qrow .num{min-width:65px}
+#list .qrow .num b{font-size:13px}
+#list .qrow small,.qstate,#liveMeta,.event small{font-size:12px}
+#list .qrow small{margin-top:1px}
+#list .qrow>span:first-child b{letter-spacing:-.3px}
+#watch .sectionbar{padding:15px 13px}
+#watch .group{padding:11px 13px}
+#picker,.mini select,#screenFrame,#market{appearance:none;background-image:linear-gradient(45deg,transparent 50%,#607089 50%),linear-gradient(135deg,#607089 50%,transparent 50%);background-position:calc(100% - 12px) 52%,calc(100% - 8px) 52%;background-size:4px 4px;background-repeat:no-repeat;padding-right:24px}
+#list{max-height:clamp(494px,calc(100vh - 285px),700px);scrollbar-gutter:stable}
+.ticker .symbol{white-space:nowrap}
+#status{font-size:12px}
+#liveMeta{color:#52647e}
+#graph{min-height:360px}
+.mini .between span{font-size:15px}
+.mini .between small{font-size:12px}
+.mini button{white-space:nowrap}
+.log{max-height:185px}
+@media(min-width:1001px){#desk{grid-template-columns:clamp(264px,20vw,315px) minmax(0,1fr) clamp(260px,21vw,335px)}}
+@media(min-width:1001px) and (max-width:1160px){
+  #desk{grid-template-columns:240px minmax(0,1fr) 239px}
+  #list .qrow{padding:11px 8px;gap:3px}
+  #list .qrow b,.qrow .num b{font-size:12px}
+  #list .qrow .num{min-width:56px}
+  .ticker{padding:15px}
+  #exchange{display:none}
+}
+@media(max-width:1000px){
+  #liveMeta:not([hidden]){display:block}
+  #picker{max-width:170px;font-size:12px}
+}
+@media(max-width:570px){
+  #contractStats:not([hidden]){grid-template-columns:repeat(2,1fr);row-gap:8px}
+  #contractStats span{display:flex;justify-content:space-between;gap:3px;align-items:baseline}
+  #contractStats b{font-size:12px}
+  #status{max-width:67vw}
+  #picker{max-width:132px}
+  .ticker .symbol{font-size:16px}
+  .ticker .row{gap:5px}
+  .mini>.between{padding:10px}
+  .mini .between span{font-size:14px}
+}
+@media(max-width:410px){#picker{max-width:115px}.ticker .token{display:none}#contractStats span{display:block}}

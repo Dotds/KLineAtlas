@@ -69,6 +69,7 @@ globalThis.AtlasPerps=(()=>{
     return [url('market',[...data,s+'@aggTrade',s+'@markPrice@1s']),url('public',[s+'@depth5@500ms'])];
   }
   // Top-of-book and aggregate trades use separate public and market routes.
+  let lastSnapshot=0;
   function subscribe(target,send){
     let dead=false,lastQuote=0,timer;
     const ctrl=new AbortController();
@@ -76,9 +77,10 @@ globalThis.AtlasPerps=(()=>{
       if(dead)return;
       let delay=30000;
       try{
-        if(Date.now()-lastQuote>15000){
+        if(Date.now()-lastQuote>15000&&Date.now()-lastSnapshot>25000){
           const data=snapshots(await request('ticker/24hr',ctrl.signal));
           if(dead)return;
+          lastSnapshot=Date.now();
           for(const [s,value] of Object.entries(data))send({kind:'quote',s,value});
         }
       }catch(e){if(e.stop||dead)return;delay=60000}
