@@ -74,7 +74,9 @@ globalThis.AtlasChart=(()=>{
       if(!e||e.i<start||labels.some(v=>v.i===e.i))continue;
       const down=['fail','down','reject','support'].includes(e.kind);
       const p=down?rows[e.i].l:rows[e.i].h,a=x(e.i);
-      const l=Math.min(right-71,Math.max(left,a-35)),h=y(p)+(down?14:-36);
+      const l=Math.min(right-71,Math.max(left,a-35));
+      const cluster=bars.filter((_,j)=>x(start+j)>=l-step/2&&x(start+j)<=l+71+step/2);
+      const h=down?Math.max(...cluster.map(b=>y(b.l)))+9:Math.min(...cluster.map(b=>y(b.h)))-32;
       if(labels.some(v=>Math.abs(v.l-l)<76&&Math.abs(v.h-h)<28))continue;
       const c=e===focus?blue:down?'#795197':'#375e96';
       svg+='<g data-event="'+events.indexOf(e)+'" style="cursor:pointer">'+path(a,y(p),a,h+11,c)+dot(e.i,p,c)
