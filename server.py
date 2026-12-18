@@ -1,5 +1,6 @@
 """KLineAtlas single-user localhost server. No accounts, orders or write endpoints."""
 import json
+import hithink
 import math
 import os
 import re
@@ -124,6 +125,9 @@ class Handler(BaseHTTPRequestHandler):
                 or self.headers.get("Origin", "http://"+self.headers["Host"]) != "http://"+self.headers["Host"]):
             return self.reply(403, b"{}")
         url = urlsplit(self.path)
+        if url.path == "/api/hithink":
+            status, result = hithink.route(parse_qs(url.query, keep_blank_values=True), validate)
+            return self.reply(status, json.dumps(result, allow_nan=False).encode())
         if url.path == "/api/bars":
             status, result = query_bars(url.query)
             return self.reply(status, json.dumps(result, allow_nan=False).encode())
