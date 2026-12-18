@@ -4,7 +4,7 @@ const {assets,periods,markets,symbols,start,base,order}=AtlasCatalog;
 const {colors,iso,nearest,major}=AtlasChart;
 const fmt=x=>priceFor(isFile()?'':code(),x);
 const frames=['1m','1m','5m','15m','30m','1h','4h','1d','1w','1M'];
-const flags=['支撑区','压力区','结构事件','均线 MA10'];
+const flags=['支撑区','压力区','结构事件','均线','量价标注'];
 const pct=x=>(x>=0?'+':'')+x.toFixed(2)+'%';
 const delta=r=>(r.at(-1).c/r[0].o-1)*100;
 const tone=x=>x>=0?'up':'down';
@@ -14,10 +14,19 @@ const current=()=>rows.slice(0,count);
 const local=()=>['127.0.0.1','localhost'].includes(location.hostname);
 let active=start,period=3,page=0,feed='market',goldBars=false;
 let rows=[],count=0,selected=null,result,focus=null,chart,playing=null;
-let generation=0,cancel=()=>{},connection='',snap=null,limit=80,filter='all';
-let visible=[true,true,true,true],reverse=false;
+let generation=0,cancel=()=>{},connection='',snap=null,limit=null,filter='all';
+let visible=[true,true,true,true,true],reverse=false;
+let study=null,pointerOffset=null,expanded=false,windowId=2;
+const S=AtlasStudies,windows=[60,180,360,480];
+const intraday=()=>!isFile()&&period===0;
+const candleLimit=()=>limit??Math.max(32,Math.min(76,Math.round($('graph').clientWidth/11)));
+const timeMarket=()=>M.cn(code())?'cn':M.hk(code())?'hk':M.us(code())?'us':'rolling';
 const isFile=()=>feed==='file';
 const label=()=>isFile()?'本地文件':connection==='frozen'?'回放冻结':snap?'黄金快照':connection==='stream'?'推送中':connection==='paused'?'图表暂停':connection==='loading'?'连接中':'行情快照';
+const cache=new Map();
+function stableMarkup(id,html){
+  if(html!==cache.get(id)){$(id).innerHTML=html;cache.set(id,html)}
+}
 const frameName=()=>isFile()?'原周期':periods[period];
 const range=z=>fmt(z.low)+' – '+fmt(z.high);
 const stamp=t=>iso(t).slice(5);
@@ -84,21 +93,71 @@ function renderList(){
   $('num').textContent=total;
   $('listNote').textContent=following()?'股票较昨收 · 永续及币对近 24h':'涨跌按已加载区间计算';
 }
+const hasLayer=()=>visible.slice(intraday()?2:0).some(Boolean);
 function readBar(i){
-  const b=rows[i];
-  if(!b){$('ohlc').textContent='';return}
-  $('ohlc').innerHTML=`<span>${iso(b.t)} UTC</span>`+['o','h','l','c'].map((k,j)=>
-    `<span><label>${'开高低收'[j]}</label><b class="${tone(b.c-b.o)}">${fmt(b[k])}</b></span>`).join('')+
-    (b.v==null?'':`<span><label>量</label>${b.v.toLocaleString('en-US',{maximumFractionDigits:4})}</span>`)+
+  const b=rows[i],d=study.line;
+  const when=d?S.stamp(b.t,d.market).slice(5):iso(b.t).slice(5)+' UTC';
+  const heading=`<span>${when}</span>`;
+  const nums=d?`<span>成交 <b>${fmt(b.c)}</b></span><b class="${tone(b.c-d.base)}">${pct((b.c/d.base-1)*100)}</b>`:
+    ['o','h','l','c'].map((k,j)=>`<span><label>${'开高低收'[j]}</label><b class="${tone(b.c-b.o)}">${fmt(b[k])}</b></span>`).join('');
+  $('ohlc').innerHTML=heading+nums+
+    (b.v==null?'':`<span title="${b.v.toLocaleString('en-US',{maximumFractionDigits:8})}"><label>量</label>${AtlasChart.compact(b.v)}</span>`)+
     (!b.closed?'<span class="tag orange">未收盘</span>':'');
+  const tint=(s,c)=>`<b style="color:${c}">${s}</b>`;
+  let line='';
+  if(d){
+    const window=d.session?d.day.slice(5):'近'+windows[windowId]/60+'小时';
+    line=`<span>${window} · ${d.axis}</span><span>${d.note} ${fmt(d.base)}</span>`;
+    if(visible[3])line+=tint('均价'+(d.estimated?'≈':' ')+(d.mean[i]==null?'—':fmt(d.mean[i])),AtlasChart.averages[0]);
+  }else if(visible[3]){
+    line=[5,10,20].map((n,k)=>{
+      const v=S.average(rows,i,n);
+      return tint('MA'+n+' '+(v==null?'—':fmt(v)),AtlasChart.averages[k]);
+    }).join('');
+  }
+  $('indicator').innerHTML=line;
+}
+function showGuide(){
+  const idx=pointerOffset==null?count-1:chart.at(pointerOffset);
+  readBar(idx);
+  const guide=$('graph').querySelector('.guide');
+  if(guide)guide.innerHTML=pointerOffset==null?'':chart.guide(idx);
 }
 function draw(){
-  if(page!==0||!count)return;
-  const graph=$('graph');
+  if(page!==0||!count||!study)return;
+  const graph=$('graph'),d=study.line;
   chart=AtlasChart.draw({rows:current(),result,focus,width:graph.clientWidth,height:graph.clientHeight,
-    format:fmt,limit:Math.min(limit,graph.clientWidth<530?42:limit),visible,line:!isFile()&&period===0});
+    format:fmt,limit:candleLimit(),visible,line:!!d,study});
   graph.innerHTML=chart.svg;
-  readBar(count-1);
+  $('in').disabled=d?d.session||windowId===0:candleLimit()<=16;
+  $('out').disabled=d?d.session||windowId===windows.length-1:candleLimit()>=Math.min(240,count);
+  showGuide();
+}
+function updateInsight(){
+  const {b,line,trend,ratio,zone,retest,high,low,title,ref,notes,change,levels}=study;
+  const stage=connection==='paused'?'图表暂停':connection==='frozen'?'回放':b.closed?'已收盘':connection==='stream'?'盘中观察':'未收盘快照';
+  const avg=line?'均价'+(line.estimated?'（估算）':''):'MA5';
+  const relative=ref==null?'':`距${avg} ${S.pct((b.c/ref-1)*100)}`;
+  const vol=ratio==null?'':`${b.closed?'成交量':'累计量'} ${ratio.toFixed(2)}×`;
+  const note=zone?`${zone.up?'上破':'下破'}收盘参考 ${fmt(zone.trigger)}`:
+    retest?`收盘${retest.up?'低于':'高于'} ${fmt(retest.edge)} 则原信号失效`:
+    line?relative:trend;
+  const parts=[...new Set([title,...notes.filter(n=>!n.endsWith('MA5')&&!n.endsWith('均价')),vol,note].filter(Boolean))];
+  $('pulse').hidden=!visible[4];
+  $('pulse').innerHTML=`<b>${stage}</b><span>${parts.join('　·　')}</span>`;
+  const detail=(k,v,cls='')=>v?`<div><span>${k}</span><b class="${cls}">${v}</b></div>`:'';
+  const near=levels.find(l=>!l.through);
+  const target=zone||retest?note:near?`距${near.up?'压力':'支撑'}区 ${(near.distance*100).toFixed(2)}%`:'';
+  $('liveInsight').innerHTML=`<div class="pulseTitle"><span>${stage}</span><strong>${title}</strong></div>
+    <p>${[...notes,line?'':trend].filter(Boolean).join(' · ')}</p>
+    ${detail('本根涨跌',change,change?tone(b.c-rows[study.i-1].c):'')}
+    ${detail('距'+avg,ref==null?'':S.pct((b.c/ref-1)*100),tone(b.c-ref))}
+    ${detail(b.closed?'相对成交量':'相对量 · 累计中',vol?ratio.toFixed(2)+'×':'')}
+    ${detail('前 20 根高点',high==null?'':fmt(high))}
+    ${detail('前 20 根低点',low==null?'':fmt(low))}
+    ${target?`<p class="target">${target}</p>`:''}
+    ${ratio!=null?'<small>相对量以此前 20 根的成交量中位数为基准。</small>':''}
+    ${b.closed?'':'<small>未收盘，观察结果会随价格和成交量变化。</small>'}`;
 }
 function explain(e){
   const {kind:k,zone:z,i,c,atr,ratio}=e,b=rows[i],up=z.side==='h';
@@ -114,8 +173,9 @@ let lastInsights='';
 function insights(){
   const {events}=result,levels=nearest(result,rows[count-1]?.c||0);
   const [title,body,foot]=focus?explain(focus):['等待结构确认','收盘后再判断。两个同类拐点需相隔至少 5 根，价差不超过半个 ATR。','数据不足时不会生成信号。'];
-  const markup=`<div class="sectionbar"><h2>图表解读</h2><span class="tag">${frameName()} · ${label()}</span></div>
-    <div class="detail"><div class="between"><b class="eyebrow">${focus?.title||'观察中'}</b><small>${focus?'第 '+(focus.i+1)+' 根':''}</small></div>
+  const markup=`<div class="sectionbar"><h2>量价解读</h2><span class="tag">${frameName()} · ${label()}</span></div>
+    <div id="liveInsight"></div>
+    <div class="subtitle">结构回顾</div><div class="detail"><div class="between"><b class="eyebrow">${focus?.title||'观察中'}</b><small>${focus?'第 '+(focus.i+1)+' 根':''}</small></div>
     <h3>${title}</h3><p>${body}</p><div class="foot">${foot}</div></div>
     <div class="subtitle">最近有效价位</div>${[1,0].map(j=>{
       const z=levels[j];
@@ -126,6 +186,7 @@ function insights(){
     <button class="bt full" id="jump" ${focus?'':'disabled'}>回到这根 K 线</button>
 `;
   if(markup!==lastInsights){$('intel').innerHTML=markup;lastInsights=markup}
+  updateInsight();
   if(selected!=null){
     const row=$('intel').querySelector('.event.on');
     if(row)row.parentElement.scrollTop=row.offsetTop-row.parentElement.offsetTop-44;
@@ -147,10 +208,10 @@ function render(){
   $('token').className='token'+((active!==0&&active!==start)||isFile()?' other':'');
   $('price').innerHTML=b?`<strong>${fmt(b.c)}</strong><span class="unit">${isFile()?'':a[3]}</span><b class="${tone(delta(data))}">${pct(delta(data))}</b><small>区间涨跌</small>`:
     snap?`<strong>${fmt(snap.price)}</strong> USD <small>${snap.stale?'已过期':'请求时快照'}</small>`:'<strong>—</strong>';
-  $('periods').innerHTML=isFile()?'<span class="small">文件原始周期 · 已收盘柱</span>':periods.map((v,i)=>
-    `<button data-period="${i}" class="${i===period?'on':''}" ${!allowed(code(),frames[i])?'disabled':''}>${v}</button>`).join('');
-  $('legend').innerHTML=flags.map((v,i)=>`<button data-layer="${i}" class="${visible[i]?'':'off'}" aria-pressed="${visible[i]}"><i style="background:${colors[i]}"></i>${v}</button>`).join('')+'<em>UTC · 柱起点</em>';
-  $('tags').setAttribute('aria-label',visible.some(Boolean)?'隐藏全部图层':'显示全部图层');
+  stableMarkup('periods',isFile()?'<span class="small">文件原始周期 · 已收盘柱</span>':periods.map((v,i)=>
+    `<button data-period="${i}" class="${i===period?'on':''}" ${!allowed(code(),frames[i])?'disabled':''}>${v}</button>`).join(''));
+  stableMarkup('legend',flags.map((v,i)=>intraday()&&i<2?'':`<button data-layer="${i}" class="${visible[i]?'':'off'}" aria-pressed="${visible[i]}"><i style="background:${intraday()&&i===3?'#da8a14':colors[i]}"></i>${intraday()&&i===3?'均价':v}</button>`).join('')+`<em>${intraday()?'1 分钟采样':'UTC · 柱起点'}</em>`);
+  $('tags').setAttribute('aria-label',hasLayer()?'隐藏全部图层':'显示全部图层');
   $('progress').max=rows.length||1;$('progress').value=count||1;
   $('cursor').textContent=count+' / '+rows.length;
   $('prev').disabled=count<=1;$('next').disabled=count>=rows.length;
@@ -162,9 +223,10 @@ function render(){
   result=analyseBars(data,isFile()?'':code());
   focus=result.events.find(e=>e.i===selected?.i&&e.kind===selected?.kind&&e.zone.at===selected?.at)
     ||result.events.findLast(major)||result.events.at(-1);
+  study=count?S.inspect(data,result,{line:intraday(),market:timeMarket(),minutes:windows[windowId]}):null;
   if(count){if(!page){draw();insights()}}
   else{
-    lastInsights='';
+    lastInsights='';chart=null;pointerOffset=null;$('indicator').textContent='';$('pulse').hidden=true;
     const quote=feed==='market'&&active===2&&!goldBars;
     $('ohlc').textContent='';
     $('graph').innerHTML=`<div class="blank"><h2>${snap?'XAU / USD　·　黄金报价':connection==='loading'?'正在载入行情':'暂时没有 K 线'}</h2>
@@ -179,7 +241,7 @@ function render(){
 function stop(){clearInterval(playing);playing=null}
 function disconnect(){generation++;cancel();cancel=()=>{}}
 function openFeed(next,imported){
-  stop();disconnect();observe('');
+  stop();disconnect();observe('');pointerOffset=null;
   feed=next;count=0;selected=null;rows=[];snap=null;connection='';monitor=AtlasMonitor.create();
   if(!allowed(code(),frames[period])&&active!==2)period=7;
   const id=generation,frame=frames[period],sym=code();
@@ -224,6 +286,7 @@ function pick(i,source=feed){
 }
 function seek(n,auto=false,keep=false){
   if(!rows.length)return;
+  pointerOffset=null;
   if(!auto)stop();
   if(feed==='market'&&connection!=='frozen'){
     disconnect();stopQuotes();connection='frozen';setPane(pane);$('status').textContent='回放已冻结行情 · 点「重新连接」恢复';
@@ -267,7 +330,7 @@ function sources(){
    <div class="row"><input id="ticker" placeholder="输入完整代码" aria-label="新增代码" maxlength="16"><button class="bt solid" id="add">添加并连接</button><button class="bt" id="clear">清除新增</button></div></article>
   <article class="panel"><span class="tag">离线</span><h2>本地 CSV · 逐根分析</h2><p class="copy">导入最多 5000 根已收盘数据，时间含时区且严格递增。表头为 time,open,high,low,close,volume，时间含时区。文件仅在本机处理。</p>
    <div class="row"><button class="bt" id="localfile">选择文件</button><a href="https://github.com/Dotds/KLineAtlas" target="_blank" rel="noopener">项目文档</a></div></article></div>
-   <div class="note">分时展示 1 分钟收盘折线。图表时间统一使用 UTC，标签指向确认柱的起点。半透明柱尚未收盘。空心圆标记拐点，色带从确认柱开始。永续使用对应合约的价格步长，其他市场暂按 0.01 计算。</div>`;
+   <div class="note">分时以 1 分钟价格连线，黄线为窗口累计均价，缺成交额时按分钟典型价和量估算。分时使用 UTC+8 或纽约时间，K 线和事件使用 UTC。虚框为未收盘观察，随价格变化，实色标签为已确认事件。空心圆标记拐点，色带从确认柱开始。永续使用对应合约的价格步长，其他市场暂按 0.01 计算。</div>`;
 }
 function go(n,refresh=true){
   if(n===3&&isFile()){observe('CSV 仅含单个标的。请先返回实时行情。');return}
@@ -290,13 +353,26 @@ $('file').onchange=async e=>{
     go(0);openFeed('file',data);
   }catch(err){observe(err.message)}
 };
-$('graph').onmousemove=e=>{
+const pointAt=e=>{
   if(!count||!chart)return;
-  const i=chart.at(e.clientX-$('graph').getBoundingClientRect().left);
-  readBar(i);
-  $('guide')?.setAttribute('d','M'+chart.x(i)+' 8V'+($('graph').clientHeight-24));
+  pointerOffset=e.clientX-$('graph').getBoundingClientRect().left;
+  showGuide();
 };
-$('graph').onmouseleave=()=>{if(count)readBar(count-1);$('guide')?.setAttribute('d','')};
+function clearPoint(){pointerOffset=null;if(count&&chart)showGuide()}
+$('graph').onpointerdown=pointAt;
+$('graph').onpointermove=e=>{if(e.pointerType!=='touch'||e.buttons)pointAt(e)};
+$('graph').onpointerleave=e=>{if(e.pointerType!=='touch')clearPoint()};
+$('graph').onpointercancel=clearPoint;
+document.addEventListener('pointerdown',e=>{if(pointerOffset!=null&&!$('graph').contains(e.target))clearPoint()});
+function expand(on){
+  expanded=on;
+  $('desk').classList.toggle('expanded',on);
+  $('expandText').textContent=on?'退出大图':'大图';
+  $('expand').setAttribute('aria-pressed',String(on));
+  $('workspace').scrollIntoView?.({block:'start'});
+  draw();
+}
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&expanded)expand(false)});
 $('graph').onkeydown=e=>{
   if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();seek(count+(e.key==='ArrowLeft'?-1:1))}
 };
@@ -317,7 +393,11 @@ document.addEventListener('click',e=>{
   if('event'in d){
     const v=result.events[+d.event];
     if(!v)return;
-    selected={i:v.i,kind:v.kind,at:v.zone.at};stop();return render();
+    selected={i:v.i,kind:v.kind,at:v.zone.at};stop();
+    if(expanded)expand(false);
+    setPane('read');render();
+    $('intel').querySelector('.detail')?.scrollIntoView?.({block:'nearest'});
+    return;
   }
   if('review'in d){
     selected={i:+d.index,kind:d.key,at:+d.zone};
@@ -338,9 +418,14 @@ document.addEventListener('click',e=>{
     case 'import':case 'localfile':return $('file').click();
     case 'reload':stopQuotes();openFeed('market');if(page===3)grid();return;
     case 'color':reverse=!reverse;palette();remember();return;
-    case 'tags':visible=visible.map(()=>!visible.some(Boolean));return render();
-    case 'in':limit=Math.max(20,Math.floor(limit/2));return draw();
-    case 'out':limit=Math.min(240,limit*2);return draw();
+    case 'tags':visible=visible.map(()=>!hasLayer());return render();
+    case 'expand':return expand(!expanded);
+    case 'in':case 'out':{
+      const dir=x.id==='in'?-1:1;
+      if(intraday()){windowId=Math.max(0,Math.min(windows.length-1,windowId+dir));return render()}
+      limit=Math.max(16,Math.min(240,Math.round(candleLimit()*(dir<0?2/3:1.5))));
+      return draw();
+    }
     case 'prev':return seek(count-1);
     case 'next':return seek(count+1);
     case 'reset':return seek(rows.length);

@@ -293,7 +293,7 @@ function paintPanels(changed){
     $('state'+j).textContent=a.status;
     if(a.bars.length){
       const res=analyseBars(a.bars,symbols[idx]);
-      const {svg}=AtlasChart.draw({rows:a.bars,result:res,focus:res.events.findLast(major),width:el.clientWidth,height:el.clientHeight,limit:55,visible,format:n=>priceFor(symbols[idx],n)});
+      const {svg}=AtlasChart.draw({rows:a.bars,result:res,focus:res.events.findLast(major),width:el.clientWidth,height:el.clientHeight,limit:55,mini:true,visible,format:n=>priceFor(symbols[idx],n)});
       el.innerHTML=svg.replaceAll('priceArea','priceArea'+j).replace('id="guide"','').replaceAll('data-event=','data-grid-event=');
     }else{el.innerHTML='';el.textContent=a.status.includes('重试')?'K 线暂不可用':a.status}
   });

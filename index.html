@@ -13,7 +13,7 @@
 <nav><button data-page="0" class="on">看盘</button><button data-page="3">多屏</button><button data-page="1">信号筛选</button><button data-page="2">数据源</button></nav>
 <div class="navEnd"><button id="kind" class="flag" data-page="2">连接中</button><button class="bt" id="color">涨跌配色 <span class="up">↑</span><span class="down">↓</span></button></div>
 </header>
-<main>
+<main id="workspace">
 <div class="workbar between">
   <div class="tool" id="choices"><button data-feed="market">实时行情</button><button data-page="2" id="manage">添加品种</button><button id="import">导入 CSV</button><input hidden id="file" type="file" accept=".csv,text/csv"></div>
   <div class="row"><span id="status" role="status"></span><button id="reload" hidden>重新连接</button></div>
@@ -26,11 +26,18 @@
 <div id="list"></div><div class="group" id="listNote">涨跌按已加载区间计算</div>
 </aside>
 <article class="panel" id="plotBox">
-<div class="ticker"><div class="between"><div class="row"><span class="token" id="token"></span><span id="symbol" class="symbol"></span><span class="small" id="exchange"></span></div><select id="picker" aria-label="切换标的"></select><button class="small sourceText" data-page="2" id="source"></button></div>
-<div class="between"><div class="rate" id="price"></div><div class="row zoom"><button class="bt" id="out" aria-label="缩小">−</button><button class="bt" id="in" aria-label="放大">＋</button></div></div><div id="liveMeta" class="small" hidden></div><div id="contractStats" hidden></div></div>
+<div class="ticker">
+  <div class="identity row"><span class="token" id="token"></span><div><div id="symbol" class="symbol"></div><span class="small" id="exchange"></span></div><select id="picker" aria-label="切换标的"></select></div>
+  <div class="rate" id="price"></div>
+  <div class="row zoom"><button class="bt" id="out" aria-label="缩小">−</button><button class="bt" id="in" aria-label="放大">＋</button><button class="bt" id="expand" aria-pressed="false"><svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 8V3h5m4 0h5v5m0 4v5h-5m-4 0H3v-5"/></svg><span id="expandText">大图</span></button></div>
+  <div class="meta"><button class="small sourceText" data-page="2" id="source"></button><span id="liveMeta" class="small" hidden></span></div>
+  <div id="contractStats" hidden></div>
+</div>
 <div class="bars"><div class="tool" id="periods"></div><button class="tagBtn" id="tags"><svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 6l8-4 8 4-8 4zM2 10l8 4 8-4M2 14l8 4 8-4"/></svg><span>标记</span></button></div>
 <div class="ohlc" id="ohlc"></div>
-<div id="graph" aria-label="价格图，左右键逐根回放" tabindex="0"></div>
+<div class="indicator" id="indicator"></div>
+<div id="graph" aria-label="价格图，滑动查看价量，左右键逐根回放" tabindex="0"></div>
+<div id="pulse" hidden></div>
 <div class="legend" id="legend"></div>
 <div class="marks"><button id="play" class="bt" aria-label="播放回放"></button><button class="bt" id="prev" aria-label="上一根">‹</button><button class="bt" id="next" aria-label="下一根">›</button><span class="small">逐根回放</span><input id="progress" type="range" min="1" max="80" value="80" aria-label="回放进度"><b id="cursor"></b><button id="reset">回到末尾</button></div>
 </article>
@@ -42,11 +49,12 @@
 <section id="sources" hidden></section>
 <section id="screens" hidden></section>
 </main>
-<footer class="between"><span>烛图  ·  0.5.0 α　·　仅供研究，不构成投资建议</span><button data-page="2">数据说明 ↗</button></footer>
+<footer class="between"><span>烛图  ·  0.6.0 α　·　仅供研究，不构成投资建议</span><button data-page="2">数据说明 ↗</button></footer>
 <script src="./feeds.js"></script>
 <script src="./perps.js"></script>
 <script src="./catalog.js"></script>
 <script src="./engine.js"></script>
+<script src="./studies.js"></script>
 <script src="./chart.js"></script>
 <script src="./market.js"></script>
 <script src="./monitor.js"></script>

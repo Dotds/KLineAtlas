@@ -167,3 +167,36 @@ test('replacing an unclosed candle reuses analysis until the actual close',()=>{
   assert.equal(run('prev===update(true)'),false);
   assert.equal(run("prev===analyseBars(data,'MONUSDT.P')"),false);
 });
+test('focus mode, density, intraday duration and cursor survive updates',()=>{
+  const {run,el,click}=app();
+  run('fixture()');
+  assert.match(el.indicator.innerHTML,/MA5.*MA10.*MA20/);
+  const start=run('chart.start');
+  click({},'in');assert.ok(run('chart.start')>start);
+  click({},'out');assert.equal(run('chart.start'),start);
+  click({},'expand');assert.equal(el.expandText.textContent,'退出大图');
+  run("document.keydown({key:'Escape'})");assert.equal(run('expanded'),false);
+  click({period:0});assert.equal(el.pulse.hidden,true);
+  run('fixture()');assert.match(el.indicator.innerHTML,/近6小时.*均价/);
+  click({},'in');assert.match(el.indicator.innerHTML,/近3小时/);
+  run('pointerOffset=chart.x(chart.start);showGuide()');
+  const old=el.ohlc.innerHTML;
+  run('fixture()');assert.equal(el.ohlc.innerHTML,old);
+  run('clearPoint()');assert.notEqual(el.ohlc.innerHTML,old);
+  click({layer:3});assert.doesNotMatch(el.indicator.innerHTML,/均价/);
+  click({},'tags');assert.equal(el.pulse.hidden,true);
+  click({},'tags');assert.equal(el.pulse.hidden,false);
+});
+test('provisional labels update, pause visibly and reset with a new symbol',()=>{
+  const {run,el,click}=app();
+  run(`const push=(s,state='stream')=>{
+    const r=make(0,3,s).slice(0,73);
+    r[72].closed=false;chartSink({state,rows:r,lag:45,note:'test'});
+  };push(0)`);
+  assert.match(el.pulse.innerHTML,/盘中观察.*回踩反弹/);
+  run('push(1)');assert.match(el.liveInsight.innerHTML,/突破承压/);
+  assert.equal(run('result.events.some(e=>e.i===72)'),false);
+  run("push(1,'paused')");assert.match(el.pulse.innerHTML,/图表暂停/);
+  click({asset:9});assert.equal(el.pulse.hidden,true);
+  assert.equal(run('study'),null);
+});

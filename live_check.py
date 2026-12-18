@@ -11,7 +11,7 @@ from urllib.request import urlopen
 from websockets.asyncio.client import connect
 
 NODE = r"""
-require('./feeds.js');require('./engine.js');require('./chart.js');
+require('./feeds.js');require('./engine.js');require('./studies.js');require('./chart.js');
 const {history,now,events}=JSON.parse(require('node:fs').readFileSync(0,'utf8'));
 let rows=AtlasFeed.history(history,'1m',now),latest=0,confirmations=0;
 for(const msg of events){

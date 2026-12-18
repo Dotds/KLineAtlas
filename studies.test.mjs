@@ -36,7 +36,7 @@ test('provisional resistance breach retracts before close without creating an ev
   const v={...bar(24,10,12,40),closed:false};
   const x=S.inspect([...r,v],res);
   assert.equal(x.title,'上破压力');assert.equal(x.volume,'放量');
-  assert.equal(x.zone.trigger,11.6);
+  assert.equal(x.zone.trigger,11.52); // 0.1 × the preceding 14 ranges of 0.2
   assert.equal(S.inspect([...r,{...v,c:10.5}],res).title,'冲高回落');
   assert.equal(S.inspect([...r,{...v,closed:true}],res).zone,false);
   assert.deepEqual(res.events,[]);

@@ -2,6 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import './demo.js';
 import './engine.js';
+import './studies.js';
 import './chart.js';
 const source=AtlasDemo.make(0,3,0);
 function view(rows,props={}){
@@ -19,5 +20,48 @@ test('compact, flat, no volume, line and candle modes',()=>{
   for(const line of [true,false])for(const count of [1,2,36,80]){
     const chart=view(source.slice(0,count).map(b=>({...b,h:5,l:5,c:5,o:5,v:null})),{width:320,height:340,line});
     assert.doesNotMatch(chart.svg,/NaN|Infinity|undefined|VOL/);
+  }
+});
+test('phone through widescreen layouts keep labels inside the plot and disjoint',()=>{
+  for(const [width,height] of [[304,390],[375,456],[414,484],[765,638],[1120,739]]){
+    for(const line of [false,true])for(const n of [40,66,69,73,80]){
+      const r=source.slice(0,n);r[n-1]={...r[n-1],closed:false};
+      const c=view(r,{width,height,line,limit:Math.round(width/11)});
+      assert.ok(c.labels.some(l=>l.kind==='live'),[width,height,line,n].join('/'));
+      for(const [k,a] of c.labels.entries()){
+        assert.ok(a.l>=c.left&&a.l+a.w<=c.right&&a.h>=0&&a.h+a.height<=c.bottom+8);
+        for(const b of c.labels.slice(k+1))
+          assert.ok(a.l+a.w<=b.l||b.l+b.w<=a.l||a.h+a.height<=b.h||b.h+b.height<=a.h);
+      }
+      for(let i=c.start;i<=c.end;i++)assert.equal(c.at(c.x(i)),i);
+      assert.match(c.guide(c.end),/stroke-dasharray/);
+      assert.equal(c.guide(c.start-1),'');
+    }
+  }
+});
+test('intraday has symmetric change scale, optional average and no candle overlays',()=>{
+  const r=source.map((b,i)=>({...b,t:source[0].t+i*60000}));
+  const c=view(r,{line:true});
+  assert.ok(Math.abs(c.y(r[0].o)-(c.top+c.bottom)/2)<.001);
+  for(const pattern of [/dayShade/,/#da8a14/,/0.00%/])assert.match(c.svg,pattern);
+  assert.doesNotMatch(c.svg,/data-kind="zone"|data-kind="ma"/);
+  assert.doesNotMatch(view(r,{line:true,visible:[false,false,false,false,false]}).svg,/#da8a14|data-kind/);
+  assert.doesNotMatch(view(r.map(b=>({...b,v:null})),{line:true}).svg,/#da8a14|VOL/);
+});
+test('pending retest and failure only become structural events at close',()=>{
+  for(const s of [0,1]){
+    const r=AtlasDemo.make(0,3,s).slice(0,73);
+    const closed=AtlasEngine.analyse(r);
+    const at=closed.events.find(e=>e.i===66&&e.kind==='up');
+    const before=r.slice(0,67);before[66]={...before[66],closed:false};
+    const zone=AtlasStudies.inspect(before,AtlasEngine.analyse(before)).zone;
+    assert.equal(zone.trigger,at.zone.high+.1*at.atr);
+    r[72]={...r[72],closed:false};
+    const partial=AtlasEngine.analyse(r);
+    const info=AtlasStudies.inspect(r,partial);
+    assert.equal(info.retest.title,s?'突破承压':'回踩反弹');
+    assert.equal(info.retest.origin,66);
+    assert.ok(partial.events.every(e=>e.i<72));
+    assert.equal(closed.events.find(e=>e.i===72).kind,s?'fail':'hold');
   }
 });

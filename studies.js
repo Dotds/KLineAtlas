@@ -42,7 +42,7 @@ globalThis.AtlasStudies=(()=>{
        market==='hk'?[[0,'09:30'],[150/330,'12:00/13:00'],[1,'16:00']]:
        [[0,'09:30'],[.5,'12:45'],[1,'16:00']]):
       [0,.25,.5,.75,1].map(f=>[f,stamp(rows[begin].t+Math.round((last.t-rows[begin].t)*f/60000)*60000,market).slice(11)]);
-    return {begin,base,note,pos,mean,ticks,axis,market,estimated,session,regular,day,clock};
+    return {begin,base,note,pos,mean,ticks,axis,market,estimated,session,regular,day,clock,length};
   }
   function shape(b){
     const span=b.h-b.l,body=Math.abs(b.c-b.o);
@@ -64,8 +64,13 @@ globalThis.AtlasStudies=(()=>{
     const low=i>=20?Math.min(...highLow.map(r=>r.l)):null;
     const ratio=AtlasEngine.volume(rows,i);
     const candle=shape(b);
-    const buf=.1*result.atr;
-    const levels=result.zones.filter(z=>z.at<=i).map(z=>{
+    // The engine at the coming close uses the 14 ranges immediately BEFORE this bar.
+    const atr=i<15?result.atr:rows.slice(i-14,i).reduce((sum,r,k)=>{
+      const c=rows[i-15+k].c;
+      return sum+Math.max(r.h-r.l,Math.abs(c-r.h),Math.abs(c-r.l));
+    },0)/14;
+    const buf=.1*atr;
+    const levels=result.zones.filter(z=>z.at<=i&&(z.a==null||i-z.a<120)).map(z=>{
       const up=z.side==='h',edge=up?z.high:z.low,trigger=edge+(up?buf:-buf);
       const distance=Math.max(0,z.low-b.c,b.c-z.high)/b.c;
       const through=up?b.c>trigger:b.c<trigger;
@@ -75,15 +80,25 @@ globalThis.AtlasStudies=(()=>{
       return {up,trigger,edge,distance,title,through,touched,z};
     }).sort((x,y)=>Number(y.through)-Number(x.through)||x.distance-y.distance);
     const zone=!b.closed&&levels.find(v=>v.title);
+    let retest=null;
+    if(!b.closed)for(const watch of (result.tracking||[]).slice().reverse()){
+      const {zone:z,i:origin}=watch.event,up=z.side==='h';
+      if(i<=origin||i-origin>10)continue;
+      const failed=up?b.c<z.low:b.c>z.high;
+      const test=!watch.tested&&b.h>=z.low&&b.l<=z.high;
+      if(!failed&&!test)continue;
+      const title=failed?(up?'突破承压':'跌破收回'):up?(b.c>z.high?'回踩反弹':'回踩测试'):(b.c<z.low?'反抽受阻中':'反抽测试');
+      retest={title,up,edge:up?z.low:z.high,origin};break;
+    }
     const extreme=high==null?'':b.c>high?'越过前20高点':b.c<low?'跌破前20低点':b.h>high?'刷新20根高点':b.l<low?'刷新20根低点':'';
     const ref=line?line.mean[i]:a,old=line?line.mean[i-1]:average(rows,i-1,5);
     const crossed=prev&&ref!=null&&old!=null?(b.c>ref&&prev.c<=old?'上穿':b.c<ref&&prev.c>=old?'下穿':''):'';
     const cross=crossed?crossed+(line?'均价':'MA5'):'';
     const volume=ratio>=1.5?'放量':b.closed&&ratio!=null&&ratio<.6?'缩量':'';
-    const relative=ref==null?'':(b.c>=ref?'站上':'低于')+(line?'均价':'MA5');
-    const title=zone?.title||extreme||cross||candle||volume||relative||(b.c>=b.o?'阳线':'阴线');
-    const reasons=[zone?.title,extreme,cross,candle,volume,relative].filter(Boolean);
-    return {b,i,line,trend,ma,high,low,ratio,candle,volume,levels,zone,extreme,ref,cross,title,
+    const relative=ref==null?'':(b.c===ref?'持平于':b.c>ref?'高于':'低于')+(line?'均价':'MA5');
+    const title=zone?.title||retest?.title||extreme||cross||candle||volume||relative||(b.c===b.o?'平盘':b.c>b.o?'阳线':'阴线');
+    const reasons=[zone?.title,retest?.title,extreme,cross,candle,volume,relative].filter(Boolean);
+    return {b,i,line,trend,ma,high,low,ratio,candle,volume,levels,zone,retest,extreme,ref,cross,title,
       change:prev?pct((b.c/prev.c-1)*100):null,notes:[...new Set(reasons)].filter(v=>v!==title)};
   }
   return {average,intraday,inspect,shape,stamp,pct};
