@@ -24,11 +24,14 @@ python3 server.py
 
 ## 静态部署
 
-1. 选择已通过 [CI](https://github.com/Dotds/KLineAtlas/actions) 的提交，下载对应 ZIP 与 SHA256SUMS。可用 `shasum -a 256 KLineAtlas-web.zip` 与清单比较。解压后根目录有 index.html、style.css、9 个 JS、LICENSE。升级时移除旧版 demo.js 和 example.csv，使用全新目录解压。
-2. 把这 12 个文件作为同一批静态资源发布。支持子目录，资源使用相对路径。使用 HTTPS，JavaScript 类型为 text/javascript，CSS 为 text/css。保持 ETag 或短缓存并同时更新所有文件。禁止目录列表。全程无需后端构建或数据库。
+1. 选择已通过 [CI](https://github.com/Dotds/KLineAtlas/actions) 的提交，下载对应 ZIP 与 SHA256SUMS。可用 `shasum -a 256 KLineAtlas-web.zip` 与清单比较。解压后根目录有 index.html、style.css、10 个 JS、LICENSE。升级时移除旧版 demo.js 和 example.csv，使用全新目录解压。
+2. 把这 13 个文件作为同一批静态资源发布。支持子目录，资源使用相对路径。使用 HTTPS，JavaScript 类型为 text/javascript，CSS 为 text/css。保持 ETag 或短缓存并同时更新所有文件。禁止目录列表。全程无需后端构建或数据库。
 3. 若使用 GitHub Pages，可将这 12 份文件作为独立 Pages 部署产物，或把它们放到专用发布分支根目录，选择该分支的根目录。当前仓库 CI 只校验，未自动向公众部署。网站托管方的配置由部署者决定。
 4. 启动时自动请求外部行情。私人站若使用 CSP，connect-src 仅按需放行同源、https://fapi.binance.com、wss://fstream.binance.com、https://data-api.binance.vision、wss://data-stream.binance.vision、https://api.gold-api.com、https://qt.gtimg.cn、https://ifzq.gtimg.cn、https://web.ifzq.gtimg.cn。静态页面不可连接持有私人凭据的远程代理。做纯离线演示可设 `connect-src 'none'`。
 5. 验收首页、图表和「数据源」页。默认应为 BTCUSDT 永续 15 分钟。筛选 USDT 永续应有 13 项，切到 MON 检查六位小数和五档，切回 BTC 现货时资金费率应消失。导入仓库测试用的 example.csv 应有 80 根。网络异常时检查状态文案，不能看到旧价格伪装成新行情。
+
+6. 进入 PONSUSDT 永续的 15 分钟图，确认 MA5、MA10、MA20 与成交量出现。大图模式应保留状态栏，退出后恢复自选与解读。点「分时」检查最新价、均价、基准和右侧百分比。连续市场点 ＋ 后从 6 小时变为 3 小时。无网络时先查状态，不期待推送。
+7. 若浏览器提示 AtlasStudies 未定义，检查静态目录是否完整、浏览器是否缓存前一版本的 index.html，确认 studies.js 在 engine.js 之后、chart.js 之前加载。回滚需恢复上一提交的整包。
 
 ## 运行和故障处理
 

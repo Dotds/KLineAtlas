@@ -70,3 +70,11 @@ Python 3.12 运行 7 项离线测试通过，包含 9 种周期的两类响应�
 [永续合约清单与来源](PERPETUALS.md) · [数据适配器](perps.js) · [市场目录](catalog.js) · [数据契约测试](perps.test.mjs) · [联网复测](check_perps.py) · [交互验证](ui.test.mjs) · [测试报告](TESTING.md)
 
 新版启动直接加载 BTCUSDT 永续。13 个合约可按市场过滤，保留原来的 9 个外部行情标的。测试夹具和早期原型保留作开发记录。应用界面、单文件与部署目录不再提供合成行情。部署目录为 9 个 JS、HTML、CSS 与 LICENSE。单文件 105,782 字节，网站 ZIP 107,103 字节，校验见 [SHA256SUMS](SHA256SUMS)。私人站已完成升级，访问范围未变。
+
+## 11 · 竖向主图与盘中解读 v0.6.0-alpha.1
+
+[读图与计算口径](CHARTS.md) · [分时及观察计算](studies.js) · [图形与查价](chart.js) · [交互与解读](app.js) · [布局](style.css) · [验收范围](TESTING.md) · [部署](RUNBOOK.md)
+
+完成紧凑报价、大图、触屏查价、分时双轴、累计均价、三条均线和可变化的盘中解读。保留全部已确认事件，避免把未收盘的变化写入历史。关联提交为 [计算与数据](https://github.com/Dotds/KLineAtlas/commit/527da266b5a43baff31c826632d098b2620a303b) 和 [应用、测试与发布文件](https://github.com/Dotds/KLineAtlas/commit/d5d2df42229fa0cf9739ea2b33c3198abd3c43ca)。
+
+单文件 [KLineAtlas.html](KLineAtlas.html) 132,403 字节，静态包 [KLineAtlas-web.zip](KLineAtlas-web.zip) 133,839 字节，含 10 个 JS、HTML、CSS 和 LICENSE。私人站的部署输入与 ZIP 解压后的 13 个文件逐个比对一致。完整性见 [SHA256SUMS](SHA256SUMS)。回退时使用 v0.5.0-alpha.1 整包。
