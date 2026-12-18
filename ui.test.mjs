@@ -12,10 +12,11 @@ function app(){
         setAttribute(){},querySelector(){return null},classList:{toggle(){}}};
     },querySelectorAll(){return []}
   };
-  const ctx=vm.createContext({document,ResizeObserver:class{observe(){}},location:{hostname:'example.invalid'},clearInterval(){}});
+  const ctx=vm.createContext({document,AbortController,setTimeout,clearTimeout,setInterval(){},ResizeObserver:class{observe(){}},location:{hostname:'example.invalid'},clearInterval(){}});
   const run=s=>vm.runInContext(s,ctx);
   for(const [,file] of read('index.html').matchAll(/<script src="([^"]+)"/g))run(read(file));
   const click=(dataset,id)=>document.click({target:{closest:()=>({dataset,id})}});
+  run('M.subscribe=()=>()=>{};M.poll=()=>()=>{}');
   return {el,run,click,read};
 }
 test('screen to event, hide future prices, compare failure, toggle layers',()=>{
@@ -32,7 +33,7 @@ test('screen to event, hide future prices, compare failure, toggle layers',()=>{
 });
 test('changing to unconfigured stock clears sample and old events',()=>{
   const {el,click,run}=app();
-  click({asset:1});click({feed:'market'});
+  run("stockSource='broker';pick(1,'market')");
   assert.equal(run('count'),0);
   assert.match(el.status.textContent,/server.py/);
   assert.doesNotMatch(el.graph.innerHTML,/data-event/);
@@ -60,4 +61,57 @@ test('late updates from an old stream do not override the new chart',()=>{
   assert.equal(run('count'),79);
   click({feed:'demo'});run("cb({state:'paused',note:'stale'})");
   assert.equal(run('count'),80);
+});
+
+test('six demo panels expand to the selected symbol and follow replay',()=>{
+  const {run,click,el}=app();
+  run('seek(66)');click({page:3});click({layout:6});
+  assert.equal(run('panelCache.size'),6);
+  assert.equal(run('panelCache.get(3).bars.length'),66);
+  assert.match(el.plot5.innerHTML,/<svg/);
+  click({focus:'2'});
+  assert.equal(run('code()'),'600519.SH');
+  assert.equal(run('page'),0);
+  assert.equal(run('count'),66);
+  assert.equal(run('panelCache.size'),0);
+});
+test('entering replay clears live depth and suspends crossing alerts',()=>{
+  const {run,el,click}=app();
+  run("AtlasFeed.connect=(s,f,send)=>{send({state:'stream',note:'test',rows:make(0,3,0)});return ()=>{}}");
+  click({feed:'market'});
+  run("book={bids:[[199,2]],asks:[[201,1]],t:Date.now()};bookTime=book.t;targets.BTCUSDT=200;processQuote(code(),{t:Date.now(),price:199})");
+  click({pane:'book'});
+  assert.match(el.tape.innerHTML,/价差/);
+  click({},'prev');
+  assert.doesNotMatch(el.tape.innerHTML,/价差/);
+  run("processQuote('BTCUSDT',{t:Date.now(),price:201})");
+  assert.equal(run('alerts.length'),0);assert.equal(run('targets.BTCUSDT'),200);
+  assert.equal(run("connection"),'frozen');
+});
+test('fresh crossed quotes fire once, no alerts across an outage',()=>{
+  const {run,click}=app();
+  run('AtlasFeed.connect=()=>()=>{}');click({feed:'market'});
+  run("targets.BTCUSDT=10;const tick=n=>processQuote('BTCUSDT',n&&{t:Date.now(),price:n,source:'test'});tick(9);tick(null);tick(11)");
+  assert.equal(run('alerts.length'),0);
+  run('tick(9);tick(11);clearTimeout(bellTimer)');
+  assert.equal(run('alerts.length'),1);assert.equal(run('alerts[0].title'),'下穿目标价');
+  assert.equal(run('targets.BTCUSDT'),undefined);
+});
+test('web snapshots survive an unavailable history, without a synthetic chart',()=>{
+  const {el,run,click}=app();
+  run('let emit;M.poll=(fn,delay,f)=>{if(delay===60000)emit=f;return ()=>{}}');
+  click({provider:'web'});
+  run("processQuote(code(),{t:Date.now(),price:100,source:'test'});emit(null,new Error('501'))");
+  assert.match(el.price.innerHTML,/100\.00/);assert.match(el.status.textContent,/501/);
+  assert.equal(run('count'),0);assert.doesNotMatch(el.graph.innerHTML,/<svg/);
+  click({provider:'ths'});
+  assert.match(el.notice.textContent,/server.py/);
+  assert.equal(run('stockSource'),'web');
+});
+test('duplicate multi-chart symbols and main chart share a single stream',()=>{
+  const {run,click,el}=app();
+  run("let starts=0;AtlasFeed.connect=(s,f,send)=>{starts++;send({state:'stream',note:'test',rows:make(0,3,0)});return ()=>{}};panels=[0,0,8,8];panelPeriod=3");
+  click({feed:'market'});click({page:3});
+  assert.equal(run('starts'),2);
+  for(let j=0;j<4;j++)assert.match(el['plot'+j].innerHTML,/<svg/);
 });

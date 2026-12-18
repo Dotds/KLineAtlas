@@ -48,3 +48,12 @@ test('discard a completed poll when the owner has switched instruments',async()=
   const dispose=m.poll(()=>new Promise(resolve=>emit=resolve),1000,()=>runs++);
   dispose();emit({});await new Promise(resolve=>setImmediate(resolve));assert.equal(runs,0);
 });
+
+test('invalid and stale source clocks cannot qualify as fresh',()=>{
+  assert.throws(()=>m.localTime('600519.SH','2025-02-30 14:00:00'));
+  assert.throws(()=>m.localTime('AAPL.US','2025-06-20 25:00:00'));
+  const now=Date.UTC(2025,6,7,6);
+  assert.equal(m.health('600519.SH',{t:now-110000},now),'延迟');
+  assert.equal(m.health('600519.SH',{t:now-7*86400000},now),'过期');
+  assert.equal(m.health('XAU_USD',{t:now-61000},now),'过期');
+});

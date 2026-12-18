@@ -27,6 +27,8 @@ globalThis.AtlasMarket=(()=>{
     if(!/^\d{12}(\d\d)?$/.test(str))throw Error('来源时间格式不匹配');
     const Y=+str.slice(0,4),M=+str.slice(4,6),D=+str.slice(6,8),h=+str.slice(8,10),m=+str.slice(10,12),ss=+str.slice(12);
     const u=Date.UTC(Y,M-1,D,h,m,ss);
+    const d=new Date(u);
+    if(Y<1970||d.getUTCFullYear()!==Y||d.getUTCMonth()!==M-1||d.getUTCDate()!==D||h>23||m>59||ss>59)throw Error('来源时间无效');
     if(!us(s))return u-28800000;
     const p=clock(s,u);
     return 2*u-Date.UTC(+p.year,+p.month-1,+p.day,+p.hour,+p.minute,+p.second);
@@ -44,7 +46,8 @@ globalThis.AtlasMarket=(()=>{
     if(q.off)return '中断';
     if(q.t>now+30000)return '时间异常';
     if(crypto(s))return now-q.t>15000?'过期':'推送';
-    if(s==='XAU_USD')return now-q.t>65000?'过期':'快照';
+    if(s==='XAU_USD')return now-q.t>60000?'过期':'快照';
+    if(now-q.t>4*86400000)return '过期';
     const phase=session(s,now);
     if(phase!=='常规时段')return phase;
     return now-q.t>90000?'延迟':'快照';
@@ -78,7 +81,7 @@ globalThis.AtlasMarket=(()=>{
     signal?.addEventListener('abort',abort,{once:true});
     try{
       const r=await fetch(url,{credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store',signal:c.signal});
-      if(!r.ok)throw Error(r.status===429?'限频，稍后重试':r.status===503?'请配置本机行情密钥':'行情不可用 '+r.status);
+      if(!r.ok)throw Error(r.status===429?'限频，稍后重试':r.status===503&&url.startsWith('./api/')?'请配置本机行情密钥':'行情不可用 '+r.status);
       return gb?new TextDecoder('gb18030').decode(await r.arrayBuffer()):await r.json();
     }finally{clearTimeout(timer);signal?.removeEventListener('abort',abort)}
   }
@@ -154,7 +157,7 @@ globalThis.AtlasMarket=(()=>{
     if(data.s!==s||!Number.isSafeInteger(data.E)||data.E>now+5000||data.E<now-15000)return;
     if(type==='miniTicker'&&isPrice(data.c)&&isPrice(data.o))
       return {s,kind:'quote',value:{price:+data.c,prev:+data.o,t:data.E,source:'Binance'}};
-    if(type==='trade'&&s===target&&isPrice(data.p)&&isPrice(data.q)&&typeof data.m==='boolean'&&Number.isSafeInteger(data.t)&&Number.isSafeInteger(data.T))
+    if(type==='trade'&&s===target&&isPrice(data.p)&&isPrice(data.q)&&typeof data.m==='boolean'&&Number.isSafeInteger(data.t)&&Number.isSafeInteger(data.T)&&data.T<=now+5000&&data.T>=now-20000)
       return {s,kind:'trade',value:{price:+data.p,qty:+data.q,t:data.T,seq:data.t,buy:!data.m}};
   }
   function socketURL(watch,target){
