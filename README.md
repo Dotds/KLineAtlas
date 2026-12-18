@@ -47,3 +47,7 @@ python3 build.py --check
 改动静态文件后用 `python3 build.py` 重新生成 HTML、ZIP 与 SHA256SUMS。项目迭代保留 [最初 PRD](PRD.md)、[原型](prototype-v0.1.html) 和 [测试记录](TESTING.md)。问题报告请包含市场、代码、周期、时区、回放位置与期望行为。严禁在提交与 Issue 中附带账户、密钥或未授权行情。
 
 仅供技术研究，信号随来源和计算窗口变化，不构成投资建议。MIT 覆盖原创代码和文档，第三方数据的展示与转发受各自许可约束。
+
+## 项目维护
+
+[部署与回滚](RUNBOOK.md) · [版本记录](CHANGELOG.md) · [贡献说明](CONTRIBUTING.md) · [自动化检查](https://github.com/Dotds/KLineAtlas/actions) · [需求正文](PRD.md) · [可编辑设计源](design-source-v0.1.zip)
