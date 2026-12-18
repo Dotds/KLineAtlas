@@ -1,0 +1,12 @@
+.env
+.env.*
+*.pem
+*.key
+.venv/
+__pycache__/
+*.pyc
+node_modules/
+.DS_Store
+*.csv
+!example.csv
+*.log
