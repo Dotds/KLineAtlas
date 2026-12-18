@@ -2,7 +2,7 @@
 
 产品需求文档 0.1 · 2026-12-18 · 评审稿
 
-[打开原型源码](index.html) · [项目首页](README.md) · [测试步骤与实测样本](TESTING.md)
+[原始交互稿](prototype-v0.1.html) · [PDF 版](KLineAtlas-PRD-v0.1.pdf) · [项目首页](README.md) · [测试步骤与实测样本](TESTING.md)
 
 图中数字均来自模拟样本，数据源测试只记录请求与时间信息。
 

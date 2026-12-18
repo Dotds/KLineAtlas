@@ -1,0 +1,309 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>烛图 · 交互评审版</title>
+<style>
+*{box-sizing:border-box} :root{--ink:#17263d;--sub:#67768a;--line:#e3e7ed;--blue:#3358d8;--pale:#eff3ff;--up:#da4a47;--down:#008879;--orange:#a75a13;--mint:#e7f5f1;--amber:#fff3e3}
+body{margin:0;color:var(--ink);background:#f4f6f9;font:14px/1.5 Inter,-apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans CJK SC","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+button,input,select{font:inherit;color:inherit}button,select{cursor:pointer;border:0;background:none;padding:0}button:hover{color:var(--blue)}button:disabled{cursor:default;opacity:.46}button:focus-visible,select:focus-visible,input:focus-visible,[tabindex]:focus-visible{outline:2px solid #8aabfd;outline-offset:2px}svg{display:block}h1,h2,h3,p{margin:0}h2{font-size:16px}b,strong{font-weight:650}small,.small{font-size:12px;color:var(--sub)}.up{color:var(--up)}.down{color:var(--down)}
+header,.row,.brand,nav,.navEnd,.flex,.key,.between,.tool,.sectionbar,.bt,.marks,.legend,.note,.flag{display:flex;align-items:center;gap:10px}.between{justify-content:space-between}
+header{background:white;border-bottom:1px solid var(--line);height:68px;padding:0 2.1%;gap:4.5%}.brand{font-size:20px;letter-spacing:-.7px;font-weight:740;gap:9px}.brand em{font-style:normal;font-weight:600;font-size:16px;letter-spacing:1px}.brand svg{width:33px}
+nav{height:100%;gap:32px}nav button{height:100%;font-weight:550;color:#55657b;border-bottom:3px solid transparent;padding:3px 3px 0}nav button.on{border-color:var(--blue);color:var(--blue)}.navEnd{margin-left:auto;gap:21px}.flag{font-size:12px;color:#905411;gap:7px}.flag:before,.dot{content:"";width:7px;height:7px;display:inline-block;border-radius:50%;background:#dd8c20}.bt{border:1px solid #dce2ea;border-radius:8px;background:white;padding:7px 13px;font-size:13px;gap:6px;justify-content:center}.solid{background:var(--blue);border-color:var(--blue);color:white}.solid:hover{background:#294bc1;color:white}
+main{padding:18px 1.55% 0;max-width:1840px;margin:auto}#desk{display:grid;grid-template-columns:clamp(217px,18.5vw,310px) minmax(0,1fr) clamp(257px,20.7vw,335px);gap:14px}.panel{min-width:0;background:white;border:1px solid var(--line);border-radius:14px;overflow:hidden;box-shadow:0 3px 8px #31477603}
+.sectionbar{padding:18px 17px 14px;justify-content:space-between}.count{display:inline-block;font-size:11px;background:#f0f3f7;color:var(--sub);margin-left:7px;border-radius:6px;padding:1px 6px;vertical-align:2px}
+.search{display:flex;align-items:center;margin:0 13px 12px;gap:7px;padding:9px 10px;border-radius:8px;background:#f4f6f9;color:var(--sub)}input{border:none;min-width:0;width:100%;background:transparent;font-size:13px}input::placeholder{color:#7f8ba0}.search input:focus{outline:none}.search:focus-within{box-shadow:0 0 0 1.5px var(--blue)}.market{font-size:12px;color:var(--sub)}.li{display:grid;grid-template-columns:1fr 24% 35%;align-items:center;width:100%;padding:13px 13px 13px 14px;text-align:left;border-left:3px solid transparent;gap:3px}.li b{display:block;font-size:13px}.li small{display:block;margin-top:3px;font-size:11.5px;white-space:nowrap}.li:hover{background:#f7f8fe}.li.on{background:#f0f4ff;border-left-color:var(--blue)}.li .spark{width:100%}.num{text-align:right}.num b{font-size:13px;font-weight:600}.num span{font-size:12px}.pad{padding:17px}.group{border-top:1px solid var(--line);padding:13px 16px;font-size:12px;color:var(--sub)}.li+ .group{margin-top:14px}
+#plotBox{display:flex;flex-direction:column}.ticker{padding:19px 22px 16px}.symbol{font-weight:700;font-size:19px;letter-spacing:-.4px}.token{display:inline-flex;align-items:center;justify-content:center;border-radius:50%;background:#f79b21;width:34px;height:34px;font-size:23px;font-weight:700;color:white}.token.other{border-radius:9px;background:#edf2ff;color:var(--blue);font-size:15px}.rate{display:flex;gap:11px;align-items:baseline;margin-top:8px}.rate strong{line-height:1.25;font-size:31px;letter-spacing:-1px}.rate b{font-size:14px}.unit{color:var(--sub);font-size:12px}.bars{padding:0 15px;display:flex;justify-content:space-between;align-items:center;border-top:1px solid var(--line);border-bottom:1px solid var(--line);gap:7px;min-height:48px}.tool{gap:3px;white-space:nowrap;overflow:auto;scrollbar-width:none}.tool button,.tabs button{font-size:13px;padding:5px 8px;border-radius:6px;color:#48586c}.tool button.on,.tabs button.on{color:var(--blue);background:var(--pale);font-weight:650}.ohlc{padding:13px 18px 2px;font-size:12px;display:flex;gap:12px;min-height:34px;flex-wrap:wrap}.ohlc label{color:var(--sub);margin-right:4px}.ohlc b{font-weight:520}
+#graph{position:relative;flex:1;min-height:415px;height:calc(100vh - 411px);max-height:770px;cursor:crosshair}#graph svg{position:absolute;inset:0;width:100%;height:100%}.legend{padding:8px 18px 15px;gap:20px;font-size:12px;color:#566981;flex-wrap:wrap}.legend button{display:flex;align-items:center;gap:7px}.legend i,.key i{width:9px;height:9px;border-radius:2px;display:inline-block}.legend button.off{opacity:.45;text-decoration:line-through}.legend em{font-style:normal;margin-left:auto;font-size:11px}.rel{position:relative}.marks{border-top:1px solid var(--line);padding:14px 18px;gap:9px;min-height:60px}.marks input{accent-color:var(--blue);flex:1}.marks b{font-size:12px;min-width:50px}.marks button{color:var(--blue);white-space:nowrap;font-size:13px}.marks .bt{width:32px;height:32px;padding:3px}.marks .bt svg{width:16px}.marks .bt:first-child{background:var(--pale);border-color:transparent}.marks .small{white-space:nowrap}
+#intel{padding:0 17px 17px}#intel .sectionbar{padding:18px 0 15px}.tag{font-size:11.5px;display:inline-block;color:var(--blue);background:var(--pale);padding:3px 8px;border-radius:6px;font-weight:520}.tag.green{color:#0b7b6b;background:var(--mint)}.tag.orange{color:var(--orange);background:var(--amber)}.tag.red{color:#bf403a;background:#fff1f0}.detail{padding:15px;border:1px solid #d9e2fe;background:linear-gradient(130deg,#f2f5ff,#fbfcff);border-radius:11px}.detail h3{font-size:19px;line-height:1.4;letter-spacing:-.25px;margin:9px 0 8px}.detail p,.copy{font-size:13px;line-height:1.75;color:#495a70}.detail .foot{margin-top:12px;padding-top:11px;border-top:1px solid #dae2f5;color:#475b89;font-size:12px}.eyebrow{font-size:11px;color:var(--blue);letter-spacing:.9px;font-weight:660}.subtitle{font-size:13.5px;font-weight:650;margin:19px 0 8px}.key{border-bottom:1px solid #edf0f4;padding:10px 0;width:100%;font-size:12px}.key b{font-size:13px;letter-spacing:-.2px;margin-left:auto}.event{padding:10px 8px;display:flex;align-items:center;justify-content:space-between;width:100%;text-align:left;border-radius:7px}.event.on{background:var(--pale);color:var(--blue)}.event span{font-size:13px;font-weight:550}.event small{font-size:11.5px}.event:hover{background:#f2f5fe}.event span:before{content:"";display:inline-block;vertical-align:2px;margin-right:9px;width:6px;height:6px;background:#a0aec2;border-radius:50%}.event.on span:before{background:var(--blue)}.full{width:100%;margin-top:15px}.alt{display:flex;width:100%;padding:4px;border-radius:8px;background:#f1f4f8;margin-top:10px}.alt button{flex:1;font-size:12px;border-radius:6px;color:#576981;padding:6px 0}.alt .on{box-shadow:0 1px 4px #263b5420;background:white;color:var(--blue);font-weight:630}
+footer{padding:13px 2%;font-size:11.5px;color:#75849a;max-width:1840px;margin:auto}footer button{font-size:12px}.sectionTop{display:flex;align-items:center;justify-content:space-between;gap:14px;margin:10px 2px 22px}.sectionTop h1{font-size:25px;letter-spacing:-.7px;margin-bottom:5px}.tabs{display:flex;gap:8px}.matrix{width:100%;border-collapse:collapse;text-align:left}.matrix th{color:var(--sub);font-weight:500;font-size:13px;background:#f9fafc}.matrix th,.matrix td{padding:18px 21px;border-bottom:1px solid var(--line)}.matrix tr:last-child td{border:0}.matrix td{font-size:13px}.matrix b{font-size:14px}.matrix .spark{width:88px}.matrix button{color:var(--blue);font-weight:550}.matrix tbody tr:hover{background:#f9fbfe}.tablewrap{overflow:auto}.note{padding:17px 20px;border-radius:10px;margin-top:16px;font-size:13px;color:#405579;background:#eaf0ff;line-height:1.8}.note b{flex-shrink:0}.hide,[hidden]{display:none!important}#picker{display:none}.tagBtn{font-size:12px;color:var(--blue);white-space:nowrap;display:flex;gap:5px;align-items:center}
+@media(min-width:1450px){.li{padding:15px 18px}.li b,.num b{font-size:14px}.tool button{padding:6px 10px}#intel{padding:0 20px 20px}.detail p{font-size:14px}.event{padding:13px 11px}}
+@media(max-width:1180px){#desk{grid-template-columns:202px minmax(0,1fr) 242px;gap:9px}.li{grid-template-columns:1fr 43%;padding:13px 11px}.li .spark,.sourceText{display:none}.tool button{padding:5px 6px}.tool{gap:1px}.ohlc{font-size:11px;gap:7px}.brand em{display:none}.legend{gap:12px}.legend em{display:none}.barTime{display:none}.bars{padding:0 11px}.marks .small{display:none}#intel{padding:0 12px 15px}.detail{padding:12px}}
+@media(max-width:1000px){#desk{grid-template-columns:minmax(0,1fr) 260px}#watch{display:none}#picker{display:inline-block;color:var(--blue);font-size:13px;border-radius:7px;padding:7px;background:var(--pale);max-width:135px}.navEnd{gap:8px}nav{gap:16px}header{gap:3%}.matrix{min-width:850px}}
+@media(max-width:795px){header{height:57px;gap:9px;padding:0 13px}.brand{font-size:16px;gap:6px;letter-spacing:-.45px}.brand svg{width:26px}.flag{font-size:11px;gap:5px}nav{gap:9px;margin-left:auto}nav button{font-size:12px;padding:2px 1px 0}.navEnd{margin-left:4px}.navEnd .bt,.brand em{display:none}main{padding:10px}#desk{display:flex;flex-direction:column;gap:10px}.ticker{padding:14px}.ticker .small{display:none}.symbol{font-size:17px}.rate strong{font-size:26px}.rate b{font-size:13px}.rate{gap:9px}.token{height:29px;width:29px;font-size:20px}#graph{height:350px;min-height:350px;flex:none}.legend{gap:13px;font-size:11px;padding:8px 13px 13px}.marks{padding:12px;gap:8px}.tagBtn{font-size:11px}.ohlc{font-size:10.5px;padding:11px 10px 4px;gap:6px}.ohlc label{margin-right:2px}.bars{padding:0 10px;min-height:43px}.tool button{font-size:12px;padding:6px}.sectionTop{align-items:flex-start;flex-direction:column}.sectionTop h1{font-size:22px}.note{display:block}.note b{display:block}.tabs{gap:3px;flex-wrap:wrap}.tabs button{font-size:12px}.sectionTop{margin:10px 3px 14px}.matrix{min-width:750px}.matrix th,.matrix td{padding:15px 12px}#intel{padding:0 14px 14px}footer{padding:10px 14px}.navEnd .flag:before{display:none}.rate .unit{display:none}.event{padding:12px 8px}}
+@media(max-width:400px){.brand{font-size:0;gap:0}.brand em{display:block;font-size:15px;margin-left:5px}#picker{max-width:110px}.tagBtn{font-size:0}.ohlc{min-height:48px}.ohlc span:first-child{width:100%}}
+</style>
+<style>
+#guide{background:#edf2ff;color:#284790;padding:9px 2%;font-size:13px;line-height:1.7;display:flex;align-items:center;justify-content:space-between;gap:14px}
+#guide button{white-space:nowrap;border:1px solid #bccbf5;padding:3px 10px;border-radius:6px}
+</style></head>
+<body><div id="guide"><span><b>体验路线</b>　选 BTC/USDT 的 15 分钟图，点「突破确认」和「回到这根 K 线」，再向前播放。切换「跌回区间」可比较另一种结果。</span><button onclick="this.parentElement.hidden=true">收起</button></div>
+<header>
+<div class="brand"><svg viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="10" fill="#3358d8"/><path d="M9 14v15m9-20v15m9-19v15" stroke="#fff" stroke-width="1.6"/><path d="M9 17v9m9-14v9m9-13v9" stroke="#fff" stroke-width="5" stroke-linecap="round"/></svg>KLineAtlas <em>烛图</em></div>
+<nav><button data-page="0" class="on">看盘</button><button data-page="1">信号筛选</button><button data-page="2">数据源</button></nav>
+<div class="navEnd"><button class="flag" data-page="2">模拟数据</button><button class="bt" id="color">涨跌配色 <span class="up">↑</span><span class="down">↓</span></button></div>
+</header>
+<main>
+<section id="desk">
+<aside id="watch" class="panel">
+<div class="sectionbar"><h2>自选观察<span class="count" id="num"></span></h2><select id="market" class="market" aria-label="市场筛选"></select></div>
+<label class="search"><svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="8" cy="8" r="5.4"/><path d="m12 12 5 5"/></svg><input type="search" placeholder="名称或代码" id="search" aria-label="搜索名称或代码"></label>
+<div id="list"></div><div class="group">价格变化按图内区间计算</div>
+</aside>
+<article class="panel" id="plotBox">
+<div class="ticker"><div class="between"><div class="row"><span class="token" id="token"></span><span id="symbol" class="symbol"></span><span class="small" id="exchange"></span></div><select id="picker" aria-label="切换标的"></select><button class="small sourceText" data-page="2" id="source"></button></div>
+<div class="rate" id="price"></div></div>
+<div class="bars"><div class="tool" id="periods"></div><button class="tagBtn" id="tags"><svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 6l8-4 8 4-8 4zM2 10l8 4 8-4M2 14l8 4 8-4"/></svg><span>标记</span></button></div>
+<div class="ohlc" id="ohlc"></div>
+<div id="graph" aria-label="模拟行情图，左右键逐根回放" tabindex="0"></div>
+<div class="legend" id="legend"></div>
+<div class="marks"><button id="play" class="bt" aria-label="播放回放"></button><button class="bt" id="prev" aria-label="上一根">‹</button><button class="bt" id="next" aria-label="下一根">›</button><span class="small">逐根回放</span><input id="progress" type="range" min="1" max="80" value="80" aria-label="回放进度"><b id="cursor"></b><button id="reset">回到末尾</button></div>
+</article>
+<aside id="intel" class="panel"></aside>
+</section>
+<section id="scanner" hidden></section>
+<section id="sources" hidden></section>
+</main>
+<footer class="between"><span>烛图  ·  交互原型 0.1　所有价格与信号均为虚构，供功能评审</span><button data-page="2">数据说明 ↗</button></footer>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const markets=['全部市场','加密','美股','黄金','A 股','港股'];
+// Prototype fixtures are synthetic. They are deliberately independent per interval.
+const assets=[
+ ['BTC/USDT','比特币',1,96200,340,0,'USDT','Binance 现货','UTC'],
+ ['NVDA','英伟达',2,132,1.28,1,'USD','NASDAQ','纽约'],
+ ['XAU/USD','现货黄金',3,2632,4.55,2,'USD','参考报价','UTC'],
+ ['600519','贵州茅台',4,1450,6.4,0,'CNY','上交所','上海'],
+ ['00700','腾讯控股',5,398,3.75,2,'HKD','港交所','香港'],
+ ['AAPL','苹果',2,218,1.5,0,'USD','NASDAQ','纽约'],
+ ['300750','宁德时代',4,248,2.83,1,'CNY','深交所','深圳'],
+ ['09988','阿里巴巴',5,85,1.21,0,'HKD','港交所','香港'],
+ ['ETH/USDT','以太坊',1,3470,20,2,'USDT','Binance 现货','UTC']
+];
+const periods=['分时','1分','5分','15分','30分','1时','4时','日K','周K','月K'];
+const modes=['回踩守住','跌回区间','区间震荡'];
+const flags=['支撑区','压力区','突破与回踩','均线 MA10'];
+const colors=['#079683','#d58528','#375bd4','#8170bc'];
+const priceText=x=>x.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+const pct=x=>(x>=0?'+':'')+x.toFixed(2)+'%';
+const round=x=>Math.round(x*100)/100;
+let active=0,period=3,mode=0,count=80,page=0,selected=66,filter=-1,playing=null,reverse=false;
+let visible=[true,true,true,true],series=[],chartView=null;
+function make(i,p,m){
+ const [, ,market,base,step]=assets[i],u=step*[.29,.32,.64,1,1.27,1.6,2,2.35,3.2,3.8][p];
+ let seed=811+i*349+p*17;
+ function rnd(){seed=seed*16807%2147483647;return seed/2147483647}
+ const nodes=[[0,3.3],[4,4.4],[8,2.7],[12,.42],[16,2.81],[18,2.2],[24,5.59],[26,4.9],[30,3.2],[32,3.84],[36,.38],[39,1.5],[43,3.9],[45,3.05],[50,5.65],[52,4.46],[55,3.12],[58,3.8],[61,2.7],[63,4.19],[65,5.45]];
+ if(m===2)nodes.push([66,5.48],[70,3.85],[74,4.48],[79,2.18]);
+ else nodes.push([66,6.92],[69,7.95],[71,6.9],...(m===1?[[72,5.42],[75,3.19],[77,3.52],[79,1.05]]:[[72,6.63],[75,7.87],[77,7.3],[79,8.45]]));
+ let prev=3.7,rows=[],k=1;
+ for(let t=0;t<80;t++){
+  if(t>nodes[k][0])k++;
+  const [x,a]=nodes[k-1],[z,b]=nodes[k];
+  const c=a+(b-a)*(t-x)/(z-x)+(t===z||t===0?0:(rnd()-.5)*.87);
+  const o=prev+(rnd()-.5)*.33;
+  let h=Math.max(c,o)+.09+rnd()*.39,l=Math.min(c,o)-.08-rnd()*.43;
+  if(t<66||m===2){h=Math.min(h,5.97);l=Math.max(.04,l)}
+  if(t===12||t===36)l=t===12?0:.03;
+  if(t===24||t===50)h=t===24?6.04:5.98;
+  if(t===72&&m===0)l=6.02;
+  if(t>66&&t<72&&m!==2)l=Math.max(l,6.3);
+  let vol=Math.floor(58+58*rnd()+Math.abs(o-c)*20);
+  if(t===66&&m!==2)vol=213;
+  if(t===72&&m===0)vol=64;
+  const price=v=>round(base+u*v);
+  rows.push({o:price(o),c:price(c),h:price(Math.max(h,o,c)),l:price(Math.min(l,o,c)),vol:market===3?null:vol});
+  prev=c;
+ }
+ return {rows,base,u,lo:round(base-.15*u),hi:round(base+.15*u),rl:round(base+5.85*u),rh:round(base+6.15*u)};
+}
+function stamp(t,i=active,p=period){
+ const kind=assets[i][2],pad=x=>String(x).padStart(2,'0'),d=[1,1,5,15,30,60,240][p];
+ if(p===9)return (2020+Math.floor(t/12))+'/'+pad(t%12+1);
+ if(p>=7)return (p===8?'周':'日')+pad(t+1);
+ const spans=kind===4?[[570,690],[780,900]]:kind===5?[[570,720],[780,960]]:kind===2?[[570,960]]:[[0,1440]];
+ let times=[];
+ for(const [a,b] of spans)for(let x=a;x<b;x+=d)times.push(Math.min(b,x+d));
+ const v=times[t%times.length],day=Math.floor(t/times.length);
+ return (times.length<80?'D'+(day+1)+' ':'')+pad(Math.floor(v/60))+':'+pad(v%60)
+}
+function delta(rows,n=count){return 100*(rows[n-1].c/rows[0].o-1)}
+function spark(rows){
+ const v=rows.slice(0,count).map(b=>b.c),a=Math.min(...v),z=Math.max(...v);
+ const points=v.map((c,t)=>(2+t*79/Math.max(1,v.length-1)).toFixed(1)+','+(26-22*(c-a)/(z-a||1)).toFixed(1)).join(' ');
+ return '<svg viewBox="0 0 83 30" class="spark '+(delta(rows)>=0?'up':'down')+'"><polyline points="'+points+'" stroke="currentColor" stroke-width="1.55" fill="none" stroke-linejoin="round"/></svg>'
+}
+function renderList(){
+ const term=$('search').value.trim().toUpperCase(),scope=+$('market').value;
+ let total=0;
+ $('list').innerHTML=assets.map(([code,name,kind,,,m],i)=>{
+  if((scope&&kind!==scope)||!(name+code).toUpperCase().includes(term))return '';
+  total++;
+  const {rows}=make(i,period,i===active?mode:m),change=delta(rows);
+  return '<button class="li '+(i===active?'on':'')+'" data-asset="'+i+'"><span><b>'+code.split('/')[0]+(kind===3?'/USD':'')+'</b><small>'+name+'</small></span>'+spark(rows)+'<span class="num"><b>'+priceText(rows[count-1].c)+'</b><span class="'+(change>=0?'up':'down')+'">'+pct(change)+'</span></span></button>'
+ }).join('')||'<p class="copy pad">没有匹配的样本。请换一个名称或代码。</p>';
+ $('num').textContent=total
+}
+function facts(){
+ const {rows,lo,hi,rl,rh,u}=series,fmt=priceText;
+ const med=rows.slice(46,66).map(b=>b.vol).sort((a,b)=>a-b);
+ const mult=(rows[66].vol/((med[9]+med[10])/2)).toFixed(2);
+ const volume=rows[66].vol?'成交量为前 20 根中位数的 '+mult+' 倍。':'报价没有集中成交量，略过量能判断。';
+ const ev=[
+ [38,'支撑形成','两次低点相近','第 13 和第 37 根低点分别为 '+fmt(rows[12].l)+'、'+fmt(rows[36].l)+'。右侧两根收完后，支撑区才出现。','若收盘跌破 '+fmt(lo)+'，重新观察低点。'],
+ [52,'压力形成','两次冲高遇阻','前两处高点 '+fmt(rows[24].h)+' 和 '+fmt(rows[50].h)+' 接近，形成压力区。影线穿过上沿仍需收盘确认。','只观察收盘是否超过 '+fmt(rh)+'。']
+ ];
+ if(mode!==2){
+ ev.push([66,'突破确认','收盘突破压力区','收盘 '+fmt(rows[66].c)+'，超过压力上沿 '+fmt(rh)+'。'+volume,'若随后收盘跌回 '+fmt(rl)+' 下方，这次突破失效。']);
+ ev.push(mode===0?[72,'回踩守住','原压力得到支撑','最低回到 '+fmt(rows[72].l)+'，触及原压力区，收盘 '+fmt(rows[72].c)+' 仍高于上沿。','后续若收在 '+fmt(rl)+' 下方，记录失效。']:[72,'突破失效','价格跌回原区间','收盘 '+fmt(rows[72].c)+' 已低于原压力下沿 '+fmt(rl)+'。保留原突破记录，补记失效。','此时压力区尚未转为支撑。']);
+ }else ev.push([66,'未突破','收盘仍在区间内','价格未能收在 '+fmt(rh)+' 之上。靠近压力区本身不足以确认突破。','不发送突破提醒。']);
+ return ev.filter(a=>a[0]<count)
+}
+function readBar(t){
+ const b=series.rows[t],fmt=priceText;
+ $('ohlc').innerHTML='<span>'+stamp(t)+'</span>'+['o','h','l','c'].map((k,i)=>'<span><label>'+['开','高','低','收'][i]+'</label><b class="'+(b.c>=b.o?'up':'down')+'">'+fmt(b[k])+'</b></span>').join('')
+}
+function draw(){
+ if(page!==0||!series.rows)return;
+ const g=$('graph'),w=g.clientWidth,h=g.clientHeight,compact=w<550;
+ if(!w||!h)return;
+ const {rows,base,u,lo,hi,rl,rh}=series;
+ const n=compact?43:80,start=Math.max(0,count-n),end=count-1;
+ const left=compact?10:17,right=w-(compact?70:82),top=24,bottom=h-(rows[0].vol?107:46),band=(right-left)/(n+3);
+ const x=t=>left+(t-start+1)*band, y=v=>bottom-(v-base+u*1.15)/(u*11.75)*(bottom-top);
+ chartView={x,y,start,band,left,right};
+ const up=reverse?'#008879':'#d94d49',down=reverse?'#d94d49':'#008879',ink='#65758d';
+ const line=(x1,y1,x2,y2,c,dash='')=>'<line x1="'+x1+'" x2="'+x2+'" y1="'+y1+'" y2="'+y2+'" stroke="'+c+'" stroke-dasharray="'+dash+'"/>';
+ const rect=(xx,yy,ww,hh,fill,r=0,opacity=1)=>'<rect x="'+xx+'" y="'+yy+'" width="'+ww+'" height="'+hh+'" fill="'+fill+'" rx="'+r+'" opacity="'+opacity+'"/>';
+ const txt=(xx,yy,text,c=ink,size=11,anchor='start',weight=450)=>'<text x="'+xx+'" y="'+yy+'" font-size="'+size+'" text-anchor="'+anchor+'" fill="'+c+'" font-weight="'+weight+'">'+text+'</text>';
+ let svg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+w+' '+h+'" role="img" aria-label="'+assets[active][0]+' '+periods[period]+' 模拟行情">';
+ const live=rows[end].c;
+ for(let i=0;i<=5;i++){
+  const node=base+i*2*u,yy=y(node);
+  svg+=line(left,yy,right,yy,'#e9edf3');
+  if(Math.abs(yy-y(live))>17)svg+=txt(w-9,yy+4,priceText(node),ink,compact?10:11,'end')
+ }
+ if(rows[0].vol)svg+=line(left,bottom+5,right,bottom+5,'#edf0f6')+txt(left,bottom+20,'成交量  VOL',ink,10.5);
+ const every=compact?13:period>=4?15:12;
+ for(let t=start;t<count;t++){
+  if(t%every===0&&t>=start+2){
+   svg+=line(x(t),top-5,x(t),h-30,'#edf1f6','3 4')+txt(x(t),h-10,stamp(t),ink,10.5,'middle')
+  }
+ }
+ function zone(from,to,j){
+  const c=colors[j],yy=y((from+to)/2),label=j?'压力':'支撑';
+  svg+=rect(left,y(to)-1,right-left,y(from)-y(to)+2,c,1,.105)+line(left,yy,right,yy,c,'4 4');
+  svg+=rect(left+3,yy-26,compact?44:109,21,j?'#fff2df':'#dcf5ef',4)+txt(left+10,yy-12,label+(compact?'':'  '+priceText((from+to)/2)),j?'#a45a13':'#03786c',11,'start',600)
+ }
+ if(visible[0]&&count>38)zone(lo,hi,0);
+ if(visible[1]&&count>52)zone(rl,rh,1);
+ const pts=[],avg=[];
+ for(let t=start;t<count;t++){
+  const b=rows[t],color=b.c>=b.o?up:down,xx=x(t),ww=band*.65;
+  if(period!==0)svg+=line(xx,y(b.h),xx,y(b.l),color)+rect(xx-ww/2,y(Math.max(b.o,b.c)),ww,Math.max(1.4,Math.abs(y(b.c)-y(b.o))),color,.65);
+  pts.push(xx+','+y(b.c));
+  if(t>=9)avg.push(xx+','+y(rows.slice(t-9,t+1).reduce((s,b)=>s+b.c,0)/10));
+  if(b.vol)svg+=rect(xx-ww/2,h-31-b.vol*.237,ww,b.vol*.237,color,.7,t===66?.86:.48)
+ }
+ const path=(a,c,sw)=>'<polyline points="'+a.join(' ')+'" stroke="'+c+'" stroke-width="'+sw+'" stroke-linejoin="round" fill="none"/>';
+ if(period===0)svg+=path(pts,'#3358d8',1.8);
+ if(visible[3])svg+=path(avg,colors[3],1.65);
+ const yc=y(live);
+ svg+=line(left,yc,right,yc,'#516bc9','3 4')+rect(right+1,yc-11,w-right-4,22,'#263e7c',4)+txt((right+w)/2-1,yc+4,priceText(live),'#fff',compact?10:11,'middle',600);
+ if(visible[0]&&count>38||visible[1]&&count>52){
+  for(const t of [12,24,36,50]){
+   const pressure=t===24||t===50;
+   if(t<start||!visible[+pressure]||count<=(pressure?52:38))continue;
+   const yy=y(pressure?rows[t].h:rows[t].l);
+   svg+='<circle cx="'+x(t)+'" cy="'+yy+'" r="4.3" fill="white" stroke="'+colors[+pressure]+'" stroke-width="2"/>'
+  }
+ }
+ if(visible[2])for(const [t,label] of facts().filter(a=>a[0]>=66&&a[0]>=start)){
+  const xx=x(t),isTop=t===66,yy=y(isTop?rows[t].h:rows[t].l),bg=t===72?(mode===1?'#bf4d41':'#088878'):'#3358d8',cy=isTop?yy-40:yy+42,cx=Math.min(right-36,Math.max(left+36,xx+(isTop?-21:6)));
+  svg+='<g data-event="'+t+'" style="cursor:pointer">'+line(xx,yy,cx,cy,bg,'3 2')+'<circle cx="'+xx+'" cy="'+yy+'" fill="'+bg+'" stroke="white" stroke-width="1.8" r="4.5"/>'+rect(cx-33,cy-12,66,24,bg,6)+txt(cx,cy+4,label,'white',11.5,'middle',600)+'</g>'
+ }
+ svg+='<g id="cross" visibility="hidden" pointer-events="none">'+line(0,top,0,h-28,'#8696b1','3 4')+'<circle id="point" cx="0" r="4" stroke="#fff" stroke-width="1.8" fill="#3358d8"/></g></svg>';
+ g.innerHTML=svg;readBar(end)
+}
+function showInsight(){
+ const {lo,hi,rl,rh}=series,ev=facts(),fmt=priceText;
+ const focus=ev.find(a=>a[0]===selected)||ev.at(-1)||[count-1,'观察中','等待确认低点','当前样本还没有形成两次已确认的相邻低点。可以逐根播放，查看标记何时出现。','确认前不生成提示。'];
+ const [t,title,summary,explain,invalid]=focus;
+ $('intel').innerHTML='<div class="sectionbar"><h2>图表解读</h2><span class="tag">'+periods[period]+' · 模拟</span></div>'+
+ '<div class="detail"><div class="between"><b class="eyebrow">'+title+'</b><small>'+stamp(t)+'</small></div><h3>'+summary+'</h3><p>'+explain+'</p><div class="foot">'+invalid+'</div></div>'+
+ '<div class="subtitle">关键价位</div>'+[1,0].map(j=>'<button class="key" data-event="'+(j?52:38)+'" '+(count<=(j?52:38)?'disabled':'')+'><i style="background:'+colors[j]+'"></i>'+(j?'原压力':'支撑')+'<b>'+(count>(j?52:38)?(j?fmt(rl)+' – '+fmt(rh):fmt(lo)+' – '+fmt(hi)):'待确认')+'</b></button>').join('')+
+ '<div class="subtitle">事件记录</div>'+ (ev.length?ev.slice().reverse().map(a=>'<button class="event '+(t===a[0]?'on':'')+'" data-event="'+a[0]+'"><span>'+a[1]+'</span><small>'+stamp(a[0])+'　›</small></button>').join(''):'<p class="copy">暂无确认事件</p>')+
+ '<button class="bt full" id="jump" '+(ev.length?'':'disabled')+'>回到这根 K 线　↶</button><div class="subtitle">对比后续走势</div><div class="alt">'+modes.slice(0,2).map((name,i)=>'<button class="'+(mode===i?'on':'')+'" data-mode="'+i+'">'+name+'</button>').join('')+'</div>'
+}
+function desk(){
+ series=make(active,period,mode);
+ const [code,name,kind,,,,unit,venue,tz]=assets[active],{rows}=series,v=delta(rows);
+ $('symbol').textContent=code;
+ $('token').textContent=active===0?'₿':name[0];
+ $('token').className='token'+(active?' other':'');
+ $('exchange').textContent=name+'  ·  '+venue;
+ $('source').textContent='模拟快照  ·  '+stamp(count-1)+' '+(period<7?tz:'')+'  ⓘ';
+ $('price').innerHTML='<strong>'+priceText(rows[count-1].c)+'</strong><span class="unit">'+unit+'</span><b class="'+(v>=0?'up':'down')+'">'+pct(v)+'</b><small>区间涨跌</small>';
+ $('picker').value=active;
+ $('periods').innerHTML=periods.map((v,i)=>'<button data-period="'+i+'" class="'+(i===period?'on':'')+'">'+v+'</button>').join('');
+ $('legend').innerHTML=flags.map((name,i)=>'<button data-layer="'+i+'" class="'+(visible[i]?'':'off')+'" aria-pressed="'+visible[i]+'"><i style="background:'+colors[i]+'"></i>'+name+'</button>').join('')+'<em>'+tz+' · 收盘时刻</em>';
+ $('tags').setAttribute('aria-label',visible.some(Boolean)?'隐藏全部图层':'显示全部图层');
+ $('progress').value=count;$('cursor').textContent=count+' / 80';
+ $('prev').disabled=count<=1;$('next').disabled=count>=80;
+ $('play').innerHTML='<svg viewBox="0 0 18 18" fill="currentColor"><path d="'+(playing?'M4 3H8V15H4ZM11 3H15V15H11Z':'M4 2L16 9L4 16Z')+'"/></svg>';
+ $('play').setAttribute('aria-label',playing?'暂停回放':'播放回放');
+ renderList();draw();showInsight()
+}
+function scan(){
+ const table=assets.map(([code,name,kind,,,m],i)=>{
+  if(filter>=0&&m!==filter)return '';
+  const {rows,rl,rh}=make(i,period,m),v=delta(rows,80);
+  return '<tr><td><b>'+code+'</b>　'+name+'</td><td>'+markets[kind]+'</td><td>'+priceText(rows[79].c)+'</td><td class="'+(v>=0?'up':'down')+'">'+pct(v)+'</td><td>'+spark(rows)+'</td><td>'+priceText(rl)+' – '+priceText(rh)+'</td><td><span class="tag '+['green','red','orange'][m]+'">'+modes[m]+'</span></td><td><button data-asset="'+i+'">查看图表 ↗</button></td></tr>'
+ }).join('');
+ $('scanner').innerHTML='<div class="sectionTop"><div><h1>信号筛选</h1><p class="copy">按各标的默认剧本的最后一根筛选　·　'+periods[period]+'　·　模拟数据</p></div><div class="tabs">'+['全部',...modes].map((s,i)=>'<button data-filter="'+(i-1)+'" class="'+(i-1===filter?'on':'')+'">'+s+'</button>').join('')+'</div></div><div class="panel tablewrap"><table class="matrix"><thead><tr>'+['标的','市场','末价','区间涨跌','区间走势','原压力区','最新结构','操作'].map(t=>'<th>'+t+'</th>').join('')+'</tr></thead><tbody>'+table+'</tbody></table></div><div class="note"><b>复盘提示</b>选择「跌回区间」，回到突破出现的那根 K 线，再逐根推进。最初的突破记录会保留，新的失效事件会随后出现。</div>'
+}
+function sources(){
+ const providers=[
+ ['美股','Longbridge US LV1','随账户提供','核对覆盖范围、盘前盘后和配额','待核验'],
+ ['港股','Longbridge HK LV1','推广免费','独立核对 OpenAPI 权限和活动期限','待核验'],
+ ['A 股','Longbridge SH / SZ','推广免费','中国大陆以外 IP 延迟 15 分钟','分地区'],
+ ['比特币','Binance BTC/USDT','公开行情接口','分钟 K 线约 2 秒推送一次，受地区限制','待测'],
+ ['黄金','Gold API · XAU/USD','免费快照','约 30 秒更新，历史及 OHLC 共 10 次/小时','快照'],
+ ['黄金','OANDA · XAU_USD','可申请模拟账户','视地区和合约权限，仅代表该商报价','待核验']
+ ];
+ $('sources').innerHTML='<div class="sectionTop"><div><h1>行情数据源</h1><p class="copy">接入评估　·　2026.12.18　·　以下均未连接。站内图表使用固定模拟样本。</p></div><button class="bt solid" data-page="0">返回看盘</button></div><div class="panel tablewrap"><table class="matrix"><thead><tr><th>市场</th><th>候选来源</th><th>免费条件</th><th>时效和限制</th><th>评估状态</th></tr></thead><tbody>'+providers.map(a=>'<tr>'+a.map((s,i)=>'<td>'+(i===0?'<b>'+s+'</b>':i===4?'<span class="tag orange">'+s+'</span>':s)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div><div class="note"><b>上线条件</b>免费调用不代表可以向公众展示。公开站默认只展示模拟数据，获得许可并通过延迟与完整性验收后，再逐市场开放。报价过期或断流时暂停新信号。</div>'
+}
+function stop(){clearInterval(playing);playing=null}
+function go(n){stop();page=n;['desk','scanner','sources'].forEach((s,i)=>$(s).hidden=i!==n);document.querySelectorAll('nav button').forEach((b,i)=>b.classList.toggle('on',i===n));[desk,scan,sources][n]();window.scrollTo(0,0)}
+function choose(i){active=i;mode=assets[i][5];selected=mode===1?72:66;count=80;$('market').value=0;$('search').value='';go(0)}
+function seek(n){stop();count=Math.max(1,Math.min(n,80));selected=-1;desk()}
+document.addEventListener('click',e=>{
+ const b=e.target.closest('button,[data-event]');if(!b)return;
+ const d=b.dataset;
+ if('page'in d)return go(+d.page);
+ if('asset'in d)return choose(+d.asset);
+ if('filter'in d){filter=+d.filter;scan();return}
+ if(b.id==='color'){reverse=!reverse;document.documentElement.style.setProperty('--up',reverse?'#008879':'#da4a47');document.documentElement.style.setProperty('--down',reverse?'#da4a47':'#008879');[desk,scan,sources][page]();return}
+ if('period'in d){stop();period=+d.period;count=80;selected=66;desk();return}
+ if('mode'in d){stop();mode=+d.mode;selected=72;count=80;desk();return}
+ if('layer'in d){visible[d.layer]=!visible[d.layer];desk();return}
+ if('event'in d){stop();selected=+d.event;desk();if(innerWidth<796)$('intel').scrollIntoView({block:'nearest'});return}
+ if(b.id==='tags'){visible.fill(!visible.some(Boolean));desk()}
+ if(b.id==='prev')seek(count-1);
+ if(b.id==='next')seek(count+1);
+ if(b.id==='reset')seek(80);
+ if(b.id==='jump'){const ev=facts(),t=(ev.find(a=>a[0]===selected)||ev.at(-1))[0];seek(t+1);$('plotBox').scrollIntoView({block:'nearest'})}
+ if(b.id==='play'){
+  if(playing)stop();else{if(count===80)count=60;selected=-1;playing=setInterval(()=>{count++;if(count>=80)stop();desk()},680)}
+  desk()
+ }
+});
+$('progress').oninput=e=>seek(+e.target.value);
+$('market').innerHTML=markets.map((m,i)=>'<option value="'+i+'">'+m+'</option>').join('');
+$('picker').innerHTML=assets.map((a,i)=>'<option value="'+i+'">'+a[1]+' · '+a[0]+'</option>').join('');
+$('picker').onchange=e=>choose(+e.target.value);$('search').oninput=renderList;$('market').onchange=renderList;
+$('graph').onkeydown=e=>{if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();seek(count+(e.key==='ArrowLeft'?-1:1))}};
+$('graph').onpointermove=e=>{
+ if(!chartView||!$('cross'))return;
+ const px=e.clientX-$('graph').getBoundingClientRect().left,{x,start,band,left}=chartView;
+ const t=Math.max(start,Math.min(count-1,Math.round((px-left)/band)-1+start));
+ $('cross').setAttribute('visibility','visible');$('cross').setAttribute('transform','translate('+x(t)+' 0)');$('point').setAttribute('cy',chartView.y(series.rows[t].c));readBar(t)
+};
+$('graph').onpointerleave=()=>{if($('cross'))$('cross').setAttribute('visibility','hidden');readBar(count-1)};
+new ResizeObserver(draw).observe($('graph'));desk();
+</script>
+</body>
+</html>
