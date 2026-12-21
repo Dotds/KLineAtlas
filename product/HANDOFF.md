@@ -6,6 +6,17 @@
 
 [backlog.json](backlog.json) 由当前规划 Markdown 生成，包含版本依赖、需求、验收、范围和回退。定位方式为 releases → version → tasks → id。每项 test_id 是计划测试编号，只有验收记录代表执行通过。以 Markdown 为编辑源，运行 `python3 product/plan.py` 后检查差异，禁止手改 JSON。
 
+## 重建评审稿
+
+在完整仓库根目录运行。生成 PDF 的环境需有 Python 3、Pycairo 和 Noto Sans CJK SC 字体。以下示例使用系统 Python。版本正文来自 releases，封面、现状摘要、角色示意及交接要点变动时同步核对 book.py。适用 2026-12-21 的固定规划快照，增减版本时同时更新总数、页码、脚本断言和目录。
+
+```sh
+python3 product/plan.py
+/usr/bin/python3 product/book.py
+python3 product/plan.py --pack
+python3 product/plan.py --pack --check
+```
+
 ## 第一小时
 
 1. 读[总纲](README.md)、[现状](BASELINE.md)、[权限](ACCESS.md)、[实现约定](CONTRACTS.md)、[交互](UX.md)，再读本次里程碑和前置里程碑。查看根目录 README、CHANGELOG、DELIVERY、TESTING 及最新提交。
