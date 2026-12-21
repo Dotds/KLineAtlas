@@ -13,9 +13,9 @@ test('CSV fixture round trips, pivots confirmed two bars later',()=>{
   assert.deepEqual(sequence(r),[[52,'resistance'],[66,'up'],[72,'hold']]);
   assert.deepEqual(sequence(AtlasDemo.make(0,3,1)),[[52,'resistance'],[66,'up'],[72,'fail']]);
 });
-test('every prefix agrees with full history across 9 symbols × 10 views',()=>{
-  for(let j=0;j<9;j++)for(let p=0;p<10;p++){
-    const rows=AtlasDemo.make(j,p,AtlasDemo.assets[j][5]);
+test('every prefix agrees with full history across 180 series',()=>{
+  for(let j=0;j<9;j++)for(let p=0;p<10;p++)for(const variant of [0,1]){
+    const rows=AtlasDemo.make(j,p,variant);
     AtlasFeed.series(rows);
     const {events}=analyse(rows);
     for(let k=1;k<=rows.length;k++)
