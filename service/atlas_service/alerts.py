@@ -122,6 +122,12 @@ async def inbox(request, db, b):
         ):
             continue
         messages.append({"id": r["object_key"], **m})
+    if request.query_params.get("summary") == "1":
+        unread = [m for m in messages if not m["read"]]
+        return {
+            "unread": len(unread),
+            "last": max((m["at"] for m in unread if not m["quiet"]), default=0),
+        }
     return {"messages": sorted(messages, key=lambda m: -m["at"])}
 
 

@@ -21,6 +21,7 @@ GRANT_FIELDS = {
     "instruments",
     "actions",
     "effect",
+    "valid_from",
     "valid_to",
     "basis_ref",
 }
@@ -308,6 +309,14 @@ def _validate_grants(raw):
                 return None
             if valid_to.tzinfo is None or valid_to <= datetime.now(timezone.utc):
                 return None
+        start = item.get("valid_from")
+        if start is not None:
+            try:
+                start = datetime.fromisoformat(start)
+            except (TypeError, ValueError):
+                return None
+            if start.tzinfo is None or (valid_to and start >= valid_to):
+                return None
         out.append(
             (
                 provider.strip(),
@@ -317,6 +326,7 @@ def _validate_grants(raw):
                 effect,
                 valid_to,
                 basis.strip(),
+                start,
             )
         )
     return out
@@ -369,14 +379,24 @@ async def put_grants(request, principal, conn):
         )
     cur = await conn.execute(
         "UPDATE atlas.grants SET revoked_at = now()"
-        " WHERE site_id = %s AND member_id = %s AND revoked_at IS NULL RETURNING id",
+        " WHERE site_id = %s AND member_id = %s AND revoked_at IS NULL RETURNING actions,effect",
         (principal.site_id, target["id"]),
     )
-    before = len(await cur.fetchall())
-    for provider, market, instruments, actions, effect, valid_to, basis in grants:
+    prior = await cur.fetchall()
+    before = len(prior)
+    for (
+        provider,
+        market,
+        instruments,
+        actions,
+        effect,
+        valid_to,
+        basis,
+        start,
+    ) in grants:
         await conn.execute(
             "INSERT INTO atlas.grants (site_id, member_id, provider, market, instrument_scope, actions,"
-            " effect, valid_to, basis_ref, created_by) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+            " effect, valid_to, basis_ref, created_by, valid_from) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, COALESCE(%s,now()))",
             (
                 principal.site_id,
                 target["id"],
@@ -388,6 +408,7 @@ async def put_grants(request, principal, conn):
                 valid_to,
                 basis,
                 principal.membership_id,
+                start,
             ),
         )
     await _audit(
@@ -399,6 +420,10 @@ async def put_grants(request, principal, conn):
         reason.strip(),
         {
             "before": before,
+            "before_actions": sorted(
+                {r["effect"] + ":" + a for r in prior for a in r["actions"]}
+            ),
+            "after_actions": sorted({r[4] + ":" + a for r in grants for a in r[3]}),
             "after": len(grants),
             "markets": sorted(
                 {provider + "/" + market for provider, market, *_ in grants}
@@ -618,7 +643,7 @@ async def govern(request, principal, conn):
         diff = {"role": [target["role"], body["role"]]}
     elif target["role"] == "admin" and set(body) == {"delegations", "reason"}:
         rules = _validate_grants(body["delegations"])
-        if rules is None or any(r[4] != "allow" or r[5] for r in rules):
+        if rules is None or any(r[4] != "allow" or r[5] or r[7] for r in rules):
             return api_error(request, 422, "invalid", "委派只接受明确的允许范围")
         await conn.execute(
             "INSERT INTO atlas.delegations VALUES(%s,%s,%s) ON CONFLICT(site_id,member_id) "
@@ -655,13 +680,14 @@ async def policy(request, principal, conn):
         return error
     rows = await (
         await conn.execute(
-            "SELECT provider,market,instrument_scope AS instruments,actions,effect,basis_ref,valid_to "
+            "SELECT provider,market,instrument_scope AS instruments,actions,effect,basis_ref,valid_from,valid_to "
             "FROM atlas.grants WHERE site_id=%s AND member_id=%s AND revoked_at IS NULL ORDER BY created_at,id",
             (principal.site_id, target["id"]),
         )
     ).fetchall()
     for r in rows:
         r["valid_to"] = _iso(r["valid_to"])
+        r["valid_from"] = _iso(r["valid_from"])
     delegation = await (
         await conn.execute(
             "SELECT rules FROM atlas.delegations WHERE site_id=%s AND member_id=%s",

@@ -185,9 +185,35 @@ def test_owner_delegation_and_role_reset(org):
 
 def test_revoke_device_directory_and_binding(org):
     from .helpers import csrf_of
-    assert org.alice.get("/api/v1/me",headers={"X-CSRF-Token":csrf_of(org.dave)}).status_code==401
-    assert org.admin.get("/api/v1/admin/directory").json()["items"]==[]
-    assert len(org.owner.get("/api/v1/admin/directory").json()["items"])==3
-    assert write(org.admin,"POST",f"/api/v1/admin/members/{org.alice_id}/revoke",{"reason":"test"},
-        version_of(org.service,org.alice_id)).json()["revoked"]==1
-    assert org.alice.get("/api/v1/me").status_code==401
+
+    assert (
+        org.alice.get(
+            "/api/v1/me", headers={"X-CSRF-Token": csrf_of(org.dave)}
+        ).status_code
+        == 401
+    )
+    assert org.admin.get("/api/v1/admin/directory").json()["items"] == []
+    assert len(org.owner.get("/api/v1/admin/directory").json()["items"]) == 3
+    assert (
+        write(
+            org.admin,
+            "POST",
+            f"/api/v1/admin/members/{org.alice_id}/revoke",
+            {"reason": "test"},
+            version_of(org.service, org.alice_id),
+        ).json()["revoked"]
+        == 1
+    )
+    assert org.alice.get("/api/v1/me").status_code == 401
+
+
+def test_scheduled_access_does_not_apply_early(org):
+    from datetime import datetime, timezone, timedelta
+
+    start = datetime.now(timezone.utc) + timedelta(days=1)
+    grant(
+        org, org.alice_id, [{**allow([a], ["quote"]), "valid_from": start.isoformat()}]
+    )
+    assert resp(org, "quotes", a) == 403
+    doc = org.owner.get(f"/api/v1/admin/members/{org.alice_id}/policy").json()
+    assert datetime.fromisoformat(doc["grants"][0]["valid_from"]) == start

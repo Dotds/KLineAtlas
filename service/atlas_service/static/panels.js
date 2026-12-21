@@ -350,6 +350,7 @@ async function editPolicy(m, delegating) {
             r.market,
             r.instruments.join(", "),
             r.actions.map((k) => actionLabels[k]).join(" / "),
+            r.valid_from,
             r.valid_to,
           ].join(" · "),
         ) +
@@ -383,7 +384,7 @@ async function editPolicy(m, delegating) {
       '</select><input id="basis" placeholder="许可依据编号"></div>' +
       (delegating
         ? ""
-        : '<label>可选截止时间<input type="datetime-local" id="until"></label>') +
+        : '<label>可选生效时间<input type="datetime-local" id="starts"></label><label>可选截止时间<input type="datetime-local" id="until"></label>') +
       '<div class="row"><button id="newRule">＋ 加入变更清单</button></div><label>理由<input id="reason" placeholder="请勿填写私人内容"></label>',
     [
       [
@@ -456,6 +457,9 @@ async function editPolicy(m, delegating) {
       actions,
       effect: $("effect").value,
       basis_ref: $("basis").value,
+      valid_from: $("starts")?.value
+        ? new Date($("starts").value).toISOString()
+        : null,
       valid_to: $("until")?.value
         ? new Date($("until").value).toISOString()
         : null,
@@ -1064,6 +1068,9 @@ async function init() {
   else if (mobile() && S.groups.length) main.classList.add("list");
   if (all().length) $("hint").textContent = "从自选中选择品种";
   setInterval(sync, 2500);
+  setInterval(() => guard(notifyInbox), 8000);
+  setInterval(() => guard(quoteList), 12000);
+  guard(quoteList);
   setInterval(() => guard(update), 5000);
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden)

@@ -91,7 +91,9 @@ function tip(message) {
   $("toast").textContent = message;
   $("toast").hidden = false;
   clearTimeout(timer);
-  timer = setTimeout(() => ($("toast").hidden = true), 3400);
+  timer = setTimeout(() => {
+    if ($("toast")) $("toast").hidden = true;
+  }, 2500);
 }
 async function guard(fn) {
   try {
@@ -205,6 +207,16 @@ function renderList() {
       "<small>" +
       esc(item.quote_ccy) +
       "</small></span>";
+    b.dataset.instrument = item.id;
+    let press;
+    b.onpointerdown = (e) => {
+      if (e.pointerType === "touch")
+        press = setTimeout(() => batch(item.id), 620);
+    };
+    b.onpointercancel =
+      b.onpointerup =
+      b.onpointermove =
+        () => clearTimeout(press);
     $("items").append(b);
   }
   if (!$("items").children.length)
@@ -225,6 +237,9 @@ function wipe() {
   S.epoch++;
   S.scan++;
   S.current = null;
+  S.quote = null;
+  S.pen = null;
+  S.offset = null;
   S.cursor = null;
   S.blind = null;
   S.results = [];
@@ -238,6 +253,7 @@ function wipe() {
   for (const id of ["symbol", "price", "origin", "info"])
     $(id).textContent = "";
   main.classList.remove("full");
+  if (S.me && !S.locked) nav();
 }
 async function sync() {
   if (
@@ -299,6 +315,10 @@ async function saveGroup(
     });
     await refresh();
     closePanel();
+    if (S.current)
+      $("star").textContent = all().some((x) => x.id === S.current.id)
+        ? "已收藏"
+        : "收藏";
     tip("自选已保存");
   } catch (e) {
     $("sync").textContent = "尚未保存";
@@ -667,4 +687,84 @@ function addPanel() {
       await search();
     });
   return search();
+}
+
+let lastNotification = Date.now(),
+  pricing = false;
+async function notifyInbox() {
+  if (
+    S.locked ||
+    document.hidden ||
+    S.blind ||
+    dialog.open ||
+    !S.me ||
+    S.me.role === "auditor"
+  )
+    return;
+  const epoch = S.epoch;
+  const data = await api("me/inbox?summary=1");
+  if (epoch !== S.epoch || S.blind || dialog.open) return;
+  if (data.last > lastNotification) {
+    lastNotification = data.last;
+    tip("收到新的行情提醒，请查看收件箱");
+  }
+  const button = [...$("nav").children].find((b) => b.textContent === "提醒");
+  if (button) button.classList.toggle("unread", data.unread > 0);
+}
+async function quoteList() {
+  if (
+    pricing ||
+    S.locked ||
+    document.hidden ||
+    S.blind ||
+    !$("watch").clientHeight
+  )
+    return;
+  const epoch = S.epoch,
+    version = S.version;
+  const view = $("watch").getBoundingClientRect();
+  const rows = [...$("items").children]
+    .filter(
+      (b) =>
+        b.dataset.instrument &&
+        b.getBoundingClientRect().top < view.bottom &&
+        b.getBoundingClientRect().bottom > view.top,
+    )
+    .slice(0, 12);
+  pricing = true;
+  const next = async () => {
+    while (rows.length && epoch === S.epoch && !S.blind) {
+      const b = rows.shift(),
+        id = b.dataset.instrument,
+        item = all().find((x) => x.id === id);
+      if (!item?.actions?.includes("quote")) continue;
+      const cell = b.lastElementChild;
+      try {
+        const data = await api("quotes?" + query({ instrument_id: id }));
+        if (
+          !b.isConnected ||
+          epoch !== S.epoch ||
+          S.blind ||
+          version !== data.authz_version
+        )
+          return;
+        const q = data.quotes[id];
+        cell.innerHTML =
+          "<b>" +
+          fmt(q.price) +
+          "</b><small>" +
+          esc(qualities[q.quality] || "待核实") +
+          " " +
+          esc(new Date(q.t).toLocaleTimeString("zh-CN", { hour12: false })) +
+          "</small>";
+      } catch {
+        if (b.isConnected) cell.textContent = "—";
+      }
+    }
+  };
+  try {
+    await Promise.all([next(), next()]);
+  } finally {
+    pricing = false;
+  }
 }

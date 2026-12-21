@@ -531,3 +531,22 @@ main.full aside {
     display: none;
   }
 }
+
+.unread::after {
+  display: inline-block;
+  content: "";
+  background: #e4454d;
+  width: 6px;
+  height: 6px;
+  vertical-align: top;
+  border-radius: 50%;
+  margin-left: 2px;
+}
+.stock small {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.ticker strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
