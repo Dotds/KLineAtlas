@@ -1,50 +1,50 @@
-# 行情接口与使用边界
+# 数据来源和沪深行情配置
 
-## 浏览器数据层
+## 直接查看 A 股
 
-载入 feeds.js 后可使用 AtlasFeed。所有时间是 UTC 毫秒，日周月股票采用来源日历标签，其他柱时间 t 指开盘时刻，o、h、l、c 为有限正数，v 为非负数或 null，closed 表示已收盘。可选 turnover 是计价币成交额，用于[分时累计均价](CHARTS.md)。币安历史读取下标 7，增量读取 k.q，仅在成交量为正且金额和高低价相符时保存。交易所日历和交易对是数据序列的一部分，不能将不同来源混接。
+在「看盘」的自选搜索框输入股票代码并选择结果，或在「数据源 → 添加品种」输入代码后点「添加并连接」。例如 `603728`、`sh603728` 和 `603728.SH` 会打开同一个沪市标的。匹配六位股票代码时，6 开头转沪市，0 或 3 开头转深市。该规则只为沪深股票设计，不覆盖北交所、指数、场内基金等全部代码。明确市场时优先写后缀。
 
-- connect(pair, frame, listener) 先加载 Binance 现货最多 500 根原生 K 线，再接收同币对、同周期推送。返回停止函数。只对已收盘的连续数据计算确认事件。
-- 首屏载入、历史就绪、推送中、暂停分别为 loading、history、stream、paused。出现缺口、消息太旧或 16 秒未收到新消息时关闭连接，经带抖动的退避重新请求历史，最长间隔约 30 秒。不会自行更换交易场所。
-- gold() 读取 Gold API 的 XAU 美元快照。31 秒内复用请求。报价年龄超过一分钟标为过期。离散报价不做 OHLC 分析。
-- parseCSV(text) 在浏览器本地解析最多 5000 根已收盘柱，时间严格递增。表头为 time,open,high,low,close,volume，volume 可缺。时间必须带时区或为 13 位时间戳。交易日历、复权、周期一致性由文件提供者核对。
+默认选「沪深网页行情」，无需 API Key。浏览器直接向腾讯的网页接口取数，以 `603728.SH` 为例。
 
-## 自选、盘口与提醒
-
-[选型与实测](SOURCES.md) 记录免费接口、可选官方接口和已知故障。打开应用会向各自的来源发送自选代码及行情请求。远端行情与 CSV 隔离。所有刷新周期均指成功返回到下次发起请求间的目标间隔，网络和浏览器后台限频可延长间隔。
-
-| 请求 | 数据与频率 |
-|---|---|
-| [币安 USDT 永续](PERPETUALS.md) | 13 个 miniTicker、主图 markPrice、aggTrade、depth5 与独立 K 线流。行情推送超过 15 秒显示过期。启动快照超过 45 秒标过期。仅实时推送参与合约到价判断 |
-| 加密现货 | miniTicker 自选推送，主图附加 depth5 和 trade，另开 K 线推送。五档 8 秒后隐藏，逐笔列表最多展示 7 条。报价超过 15 秒标过期 |
-| 腾讯参考 | 每次最多 20 个代码，20 秒轮换下一批。沪深分时与分钟 K 可选 1、5、15、30、60 分。沪深、港股和美股支持日周月，按不复权参数请求。主图间隔 60 秒，多屏 75 秒。常规时段报价超过 90 秒标延迟 |
-| 同花顺 | A 股每批最多 20 个，60 秒轮换。历史为不复权日周月，主图 90 秒，多屏 120 秒。港美股仍使用网页参考 |
-| 黄金 | Gold API 每 35 秒检查，不补造历史。切到本机 OANDA 后独立使用账户蜡烛 |
-
-常规时段只估算工作日、常规开闭市及午休，未使用交易所假日日历。数据源可能有固有延迟。报价时间、K 线时间、盘口接收时间均独立，不能据本机刷新频率推断端到端时延。
-
-一次性到价提醒在两个有效报价之间穿越时触发，轮询可能错过短暂穿越。仅主图对有效支撑、压力 0.3% 范围进行接近提示，并在最新确认柱检测结构事件。相对成交量达到 1.5 倍的突破或跌破添加放量提示。重连后先建立基线。页面保留最近 50 条记录，配色、代码、目标和开关保存于本机浏览器，导入文件和提醒记录不会上传。无后台通知或自动交易。
-
-## 验证
-
-Node.js 22+ 运行 `node --test feeds.test.mjs`。需要联网核对实际响应时，安装 Python 3.11+，运行 `python3 smoke.py`。该脚本只检查 REST 响应和解析，不在日志中记录报价。WebSocket 采样见 [测试说明](TESTING.md)。目标网络的可访问性、CORS、时钟误差和数据权限均会影响结果。
-
-## 数据权利
-
-现版自动连接。部署前核实访问地区、用途和第三方展示权限。授权个人访问不意味着可转发给访客，见 [PRD 的来源清单](PRD.md) 和 [Binance 公共数据说明](https://github.com/binance/binance-spot-api-docs/blob/master/faqs/market_data_only.md)、[Gold API 说明](https://gold-api.com/faqs)。
-
-## 个人电脑上的股票和黄金服务
-
-Python 3.11+。在仓库根目录运行 `python3 server.py`，浏览器打开 <http://127.0.0.1:8080>。服务启动前按需从本机密码管理工具向进程提供以下环境变量。导入 CSV 和查询公开永续或现货行情无需配置这些账户。不要在仓库、截图、网页、Issue、命令历史中写入密钥。本机服务没有多用户身份校验，不应通过公网代理、隧道或容器端口对外开放。
-
-| 来源 | 需要的配置 | 路径和口径 |
+| 内容 | 来源 | 应用的检查频率 |
 |---|---|---|
-| 同花顺 Financial-API | 设置 HITHINK_API_KEY，在「数据源」选择「同花顺 · A 股」。无需额外 SDK | 仅沪深，接口和字段见 [选源说明](SOURCES.md)。快照时间是批次就绪时间，受权限和额度限制。 |
-| Longbridge | 在虚拟环境中安装 `python3 -m pip install -r requirements-stock.txt`。设置 LONGBRIDGE_APP_KEY、LONGBRIDGE_APP_SECRET、LONGBRIDGE_ACCESS_TOKEN | 仅调用 QuoteContext.candlesticks。例 AAPL.US、700.HK、600519.SH、300750.SZ。盘中时段、未复权，按时间排序。末根缺少终态标识，一律按未确认处理，包括休市时。权限、延迟和可用周期以账户为准。 |
-| OANDA Practice | 设置 OANDA_ACCOUNT_ID、OANDA_PRACTICE_TOKEN | 只请求 XAU_USD 的中间价蜡烛，取 complete 标志，不显示成交量。与 Gold API 是不同口径，不拼接历史。 |
+| 最新价、较昨收涨跌及可用盘口 | [qt.gtimg.cn](https://qt.gtimg.cn/q=sh603728) | 沪深港自选分组，每组最多 20 个。完成一组后约 20 秒再查下一组 |
+| 分时与分钟 K | [ifzq.gtimg.cn](https://ifzq.gtimg.cn/appstock/app/kline/mkline?param=sh603728,m1,,320) | 主图约 60 秒，多屏约 75 秒。分时用 1 分钟收盘价，分钟 K 支持 1、5、15、30、60 分钟 |
+| 日、周、月 K | [web.ifzq.gtimg.cn](https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=sh603728,day,,,150,) | 主图约 60 秒，多屏约 75 秒，按不复权参数请求。港股网页图表只开放日周月 |
 
-同源 GET `/api/bars?symbol=700.HK&frame=15m` 返回 symbol、frame、rows，行规范同上。支持 1m、5m、15m、30m、1h、4h、1d、1w、1M，分时复用 1m。请求最多 500 根，主图成功后约 90 秒再请求，多屏需展开。400 为参数错误，403 为非本机来源，429 为忙，502 为上游报错或数据无效，503 为缺少环境配置或依赖。不会返回第三方错误原文。
+以上为成功返回到发起下次请求的等待时间。若有 35 个沪深港代码，一轮需要约 40 秒加两次请求耗时。上游可能已延迟，浏览器后台限频、网络和失败退避都会延长间隔。报价与图表独立取数，时间可能不同。快照无法提供逐笔变动或 Level-2。交易时段按工作日和常规午休估算，未考虑临时休市和节假日。常规时段的网页报价超过 90 秒标为延迟。分时均价旁的 ≈ 表示使用了估算，见[读图说明](CHARTS.md)。
 
-[Longbridge API](https://open.longbridge.com/zh-CN/docs/quote/pull/candlestick) · [OANDA 账户行情](https://developer.oanda.com/rest-live-v20/pricing-ep/) · [OANDA K 线字段](https://developer.oanda.com/rest-live-v20/instrument-df/)
+## 在 Mac 上使用同花顺 Financial-API
 
-目前已核对 Longbridge 5.7.0 的导入、函数签名和枚举，并用构造响应验证三套服务。实盘权限、不同系统时区、交易日历、除权跳空与延迟需在使用者的授权环境中复测。用官方终端逐项核对市场、首末时间、价格、已收盘状态后再作研究。
+需要具备对应权限的[同花顺 API Key](https://fuyao.aicubes.cn/admin/)。仅在本机运行这项功能，私有静态站和独立 HTML 无法代持密钥。Python 3.11+ 即可，无需额外 SDK。
+
+1. 下载[完整仓库](https://github.com/Dotds/KLineAtlas)并进入根目录。在 macOS 的 zsh 终端逐行运行以下命令。第一行提示时输入密钥，输入不会回显。
+2. 打开 <http://127.0.0.1:8080>，进入「数据源 → 同花顺 · A 股」。选择沪深股票，查看批次时间及日、周、月 K。需要分时图时切回「沪深网页行情」。
+3. 完成后按 Ctrl+C 停止服务。使用 `unset HITHINK_FINANCE_API_KEY` 清除当前终端中的变量。旧配置 `HITHINK_API_KEY` 仍可用，新变量优先。
+
+```zsh
+read -rs 'HITHINK_FINANCE_API_KEY?同花顺 API Key：'
+export HITHINK_FINANCE_API_KEY
+python3 server.py
+```
+
+[同花顺接口](https://github.com/Hithink-Tech-Org/Financial-API/blob/main/docs/api/a-share/prices.md)由 [hithink.py](hithink.py) 在本机请求。批量快照走 `GET /api/a-share/prices/snapshot`，每组最多 20 个，完成后约 60 秒轮换。`timestamp` 表示该批最新的上游有效时间，单只股票最后成交时间可能更早。历史走 `GET /api/a-share/prices/historical-batch`，使用不复权参数，主图约 90 秒，多屏约 120 秒。末根保守标为未确认。同花顺模式下港股保留网页参考。
+
+本机自检可打开 `/api/hithink?symbols=600519.SH,300750.SZ` 及 `/api/hithink?symbol=600519.SH&frame=1d`。提交问题时只记录状态和时间，不附凭据或原始行情。此版本以模拟响应测试了适配器，账户额度和行情时效需在授权环境核实。
+
+## 长桥与本机边界
+
+可在独立环境执行 `python3 -m pip install -r requirements-stock.txt`，通过本机凭据管理工具提供 `LONGBRIDGE_APP_KEY`、`LONGBRIDGE_APP_SECRET`、`LONGBRIDGE_ACCESS_TOKEN`，启动服务后选择「长桥 · 沪深港」。通过 [QuoteContext.candlesticks](https://open.longbridge.com/zh-CN/docs/quote/pull/candlestick) 查询不复权历史，按账户权限返回，末根保留为未确认。主要用于单图查询，主图约 90 秒再请求。例 `/api/bars?symbol=700.HK&frame=15m`。该模式不订阅股票推送。已通过模拟响应检查。
+
+本机服务只在本机使用。不要通过隧道或代理开放，也不要把密钥写进网页、仓库、截图、命令历史或 Issue。常见错误包括参数不合法（400）、来源限制（403）、服务忙（429）、上游或解析错误（502）与依赖或配置缺失（503）。
+
+## 币安合约、K 线和提醒
+
+- 数字货币、黄金及美股相关品种统一使用[币安 USDT 永续](PERPETUALS.md)，无须配置交易密钥。[路由说明](ROUTING.md)列出可用合约、别名、更新和故障行为。旧版现货、黄金和美股数据工具保留作独立研究，当前看盘页不会调用它们来替代合约。
+- 行情时间使用 UTC 毫秒。日周月股票采用来源日历标签，其他柱时间 `t` 指开盘时刻，`o,h,l,c` 为有限正数，`v` 为非负数或 null，`closed` 表示已收盘。币安成交额从历史下标 7 与增量 `k.q` 读取。分时均价只在成交量为正、成交额与高低价相容时使用该字段。
+- 一次性到价提醒在两次有效报价穿越目标价时触发。合约快照、过期与断线时暂停，重连先建立基线。轮询可能漏掉短暂穿越。主图可以对距离有效支撑、压力区 0.3% 以内的价格发出提醒，仅用已确认柱判断结构事件。最近 50 条提醒保留于当前页面，关闭页面后停止工作。无自动交易。
+- 配色、自选、目标和开关保存在当前浏览器。加载行情会向提供方发送品种代码。导入 CSV 时只在本机分析，最多 5000 根，表头 `time,open,high,low,close,volume`。时间需带时区或为 13 位时间戳，并严格递增。交易日历、复权与周期一致性由文件提供方核对。
+
+## 验证与授权
+
+[测试与网络检查](TESTING.md) · [部署和回滚](RUNBOOK.md) · [早期选源记录](SOURCES.md)。访问前核对所在地区与供应商使用条款。开源许可只覆盖本项目原创内容，公开展示、转发行情需另行核实数据许可。

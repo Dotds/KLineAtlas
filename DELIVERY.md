@@ -84,3 +84,11 @@ Python 3.12 运行 7 项离线测试通过，包含 9 种周期的两类响应�
 [配色与绘制](chart.js) · [样式](style.css) · [图表说明](CHARTS.md) · [测试](TESTING.md)
 
 主图、大图和多屏统一改用实心蜡烛。调整绿色影线和成交量柱，保留价格文字对比度。单文件 132,578 字节，网站 ZIP 134,014 字节，完整性见 [SHA256SUMS](SHA256SUMS)。
+
+## 13 · 统一币安合约与沪深股票搜索 v0.7.0-alpha.1
+
+[合约元数据与匹配测试](https://github.com/Dotds/KLineAtlas/commit/99bc0a0121425b627fcf8b872f5e3eb3a172a455) · [行情推送、渲染与状态](https://github.com/Dotds/KLineAtlas/commit/580c4e9286d2f860e86fe42221ddf12dc09c92d2) · [沪深代码与本机配置](https://github.com/Dotds/KLineAtlas/commit/3035bf2cf324f5e30046a2af5921dc3e8a463a49)
+
+[行情路由](ROUTING.md) · [沪深股票配置](DATA.md) · [合约清单](PERPETUALS.md) · [测试记录](TESTING.md) · [部署和回滚](RUNBOOK.md)
+
+[单文件](KLineAtlas.html) 140,296 字节，[网页部署包](KLineAtlas-web.zip) 141,859 字节，校验见 [SHA256SUMS](SHA256SUMS)。私人站发布前逐一比对 ZIP 的 14 个文件与静态目录，全部一致。站点已升级，访问范围保持不变。回退可使用[前一版完整目录](https://github.com/Dotds/KLineAtlas/tree/26443491d41f74b99ae93479827bb51943c46573)。
