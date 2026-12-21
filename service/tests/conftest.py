@@ -20,8 +20,8 @@ from .oidc_stub import create_stub
 ADMIN_URL = os.environ.get("ATLAS_TEST_ADMIN_URL")
 OWNER_PASSWORD = os.environ.get("ATLAS_DB_OWNER_PASSWORD", "owner_test_pw")
 APP_PASSWORD = os.environ.get("ATLAS_DB_APP_PASSWORD", "app_test_pw")
-TABLES = ("preferences", "sessions", "auth_requests", "invitations", "memberships",
-          "identities", "users")
+TABLES = ("grants", "audit_log", "transfers", "preferences", "sessions", "auth_requests",
+          "invitations", "memberships", "identities", "users", "site_licenses", "instruments")
 
 @pytest.fixture(scope="session")
 def database():

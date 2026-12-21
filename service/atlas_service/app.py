@@ -12,7 +12,6 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any
 from urllib.parse import quote, urlsplit
 
 from starlette.applications import Starlette
@@ -21,11 +20,13 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from starlette.routing import Route
 
-from . import pages
+from . import management, pages
+from . import market as market_routes
 from .config import Config
 from .db import create_pool, set_context, transaction
 from .oidc import OidcAdapter, OidcError, OidcUnavailable
 from .security import browser_category, mask_email, new_state, new_token, safe_return_to, same, token_hash
+from .web import api_error, csrf_ok, trace_of as _trace
 
 log = logging.getLogger("atlas.service")
 STATIC = Path(__file__).with_name("static")
@@ -71,6 +72,7 @@ FAILURES = {
 @dataclass(frozen=True)
 class Principal:
     session_id: str
+    membership_id: str
     site_id: str
     user_id: str
     role: str
@@ -158,17 +160,6 @@ def _iso(value: datetime | None) -> str | None:
     return value.isoformat() if value else None
 
 
-def _trace(request: Request) -> str:
-    return request.scope.get("state", {}).get("trace_id", "")
-
-
-def api_error(request: Request, status: int, code: str, message: str, details: dict | None = None) -> JSONResponse:
-    body: dict[str, Any] = {"code": code, "message": message, "trace_id": _trace(request)}
-    if details is not None:
-        body["details"] = details
-    return JSONResponse(body, status_code=status)
-
-
 def html_error(request: Request, status: int, message: str) -> HTMLResponse:
     return HTMLResponse(pages.error_page(request.app.state.site["name"], message), status_code=status)
 
@@ -183,7 +174,7 @@ async def authenticate(conn, request: Request, honor_lock: bool = True) -> Princ
     digest = token_hash(token)
     await set_context(conn, session_token_hash=digest)
     cur = await conn.execute(
-        "SELECT id, site_id, user_id, csrf_token, browser, last_active_at,"
+        "SELECT id, site_id, user_id, membership_id, csrf_token, browser, last_active_at,"
         " (expires_at <= now()) AS expired,"
         " (last_active_at <= now() - make_interval(secs => %(idle)s)) AS idle,"
         " (last_auth_at > now() - make_interval(secs => %(step_up)s)) AS step_up_fresh"
@@ -206,6 +197,8 @@ async def authenticate(conn, request: Request, honor_lock: bool = True) -> Princ
     member = await cur.fetchone()
     if not member or member["status"] != "active":
         raise AuthFailure("membership_inactive")
+    await set_context(conn, site_id=row["site_id"], user_id=row["user_id"],
+                       member_id=row["membership_id"], role=member["role"])
     if honor_lock and request.cookies.get(config.lock_cookie):
         # 成员已请求退出但没有完成（离线或被拒）：下次能连上服务器时直接撤销会话，
         # 不再展示任何内容。标记本身不携带权限，被伪造的后果只是会话结束。
@@ -213,7 +206,8 @@ async def authenticate(conn, request: Request, honor_lock: bool = True) -> Princ
                            (row["id"],))
         raise AuthFailure("logged_out")
     return Principal(
-        session_id=str(row["id"]), site_id=str(row["site_id"]), user_id=str(row["user_id"]),
+        session_id=str(row["id"]), membership_id=str(row["membership_id"]),
+        site_id=str(row["site_id"]), user_id=str(row["user_id"]),
         role=member["role"], authz_version=member["authz_version"], csrf_token=row["csrf_token"],
         browser=row["browser"], last_active_at=row["last_active_at"], step_up_fresh=row["step_up_fresh"],
         display_name=member["display_name"], email=member["email"])
@@ -252,20 +246,6 @@ def optional_session(handler):
                 principal = None
             return await handler(request, principal, conn)
     return wrapper
-
-
-def csrf_ok(request: Request, principal: Principal | None = None) -> bool:
-    """状态变更要求同源来源，并且请求头与表单里的令牌都等于会话里的令牌。"""
-    if request.headers.get("origin") != request.app.state.config.origin:
-        return False
-    if request.headers.get("sec-fetch-site") not in (None, "same-origin", "none"):
-        return False
-    if principal is None:
-        return True
-    sent = request.headers.get("x-csrf-token")
-    if not sent:
-        return False
-    return same(sent, principal.csrf_token)
 
 
 async def touch(conn, principal: Principal) -> None:
@@ -719,7 +699,7 @@ async def account_js(request: Request) -> Response:
     return Response((STATIC / "account.js").read_bytes(), media_type="text/javascript")
 
 
-def create_app(config: Config, *, oidc: OidcAdapter | None = None) -> Starlette:
+def create_app(config: Config, *, oidc: OidcAdapter | None = None, market=None) -> Starlette:
     @asynccontextmanager
     async def lifespan(app: Starlette):
         pool = create_pool(config.database_url, max_size=config.pool_max)
@@ -754,6 +734,19 @@ def create_app(config: Config, *, oidc: OidcAdapter | None = None) -> Starlette:
         Route("/api/v1/me/preferences", api(get_preferences)),
         Route("/api/v1/me/preferences", api(patch_preferences), methods=["PATCH"]),
         Route("/static/account.js", account_js),
+        Route("/api/v1/me/capabilities", api(market_routes.capabilities)),
+        Route("/api/v1/instruments", api(market_routes.instruments)),
+        Route("/api/v1/quotes", api(market_routes.quotes)),
+        Route("/api/v1/bars", api(market_routes.bars)),
+        Route("/api/v1/depth", api(market_routes.depth)),
+        Route("/api/v1/admin/members", api(management.list_members)),
+        Route("/api/v1/admin/members/{member_id}", api(management.set_member_status), methods=["PATCH"]),
+        Route("/api/v1/admin/members/{member_id}/grants", api(management.put_grants), methods=["PUT"]),
+        Route("/api/v1/admin/invitations", api(management.create_invitation), methods=["POST"]),
+        Route("/api/v1/admin/transfers", api(management.create_transfer), methods=["POST"]),
+        Route("/api/v1/admin/transfers/{transfer_id}/accept", api(management.accept_transfer), methods=["POST"]),
+        Route("/api/v1/admin/transfers/{transfer_id}", api(management.cancel_transfer), methods=["DELETE"]),
+        Route("/api/v1/admin/audit", api(management.list_audit)),
         Route("/healthz", health),
     ], lifespan=lifespan)
     app.state.config = config
@@ -762,6 +755,7 @@ def create_app(config: Config, *, oidc: OidcAdapter | None = None) -> Starlette:
         client_secret=config.oidc_client_secret, scopes=config.oidc_scopes,
         redirect_uri=config.redirect_uri)
     app.state.limiter = RateLimiter(config.auth_rate_per_minute)
+    app.state.market = market or market_routes.UnconfiguredProvider()
     issuer = urlsplit(config.oidc_issuer)
     app.add_middleware(Guard, csp=content_security_policy(f"{issuer.scheme}://{issuer.netloc}"),
                        secure=config.secure_cookies)

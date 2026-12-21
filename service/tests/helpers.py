@@ -51,12 +51,13 @@ class Server:
 
 class Service:
     def __init__(self, *, app_url: str, owner_url: str, site_id, stub, port: int,
-                 origin: str | None = None, rate: int = 1000, tls: tuple[str, str] | None = None):
+                 origin: str | None = None, rate: int = 1000, tls: tuple[str, str] | None = None,
+                 market=None):
         self.app_url, self.owner_url, self.site_id, self.stub = app_url, owner_url, site_id, stub
         self.base_url = f"{'https' if tls else 'http'}://localhost:{port}"
         self.url = origin or self.base_url
         self.rate = rate
-        self.server = Server(create_app(self.config), port, tls=tls).start()
+        self.server = Server(create_app(self.config, market=market), port, tls=tls).start()
 
     @property
     def config(self) -> Config:
