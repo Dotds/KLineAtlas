@@ -100,3 +100,14 @@ Python 3.12 运行 7 项离线测试通过，包含 9 种周期的两类响应�
 本次仅交付规划，应用仍为 v0.7.0-alpha.1。对照 21 项现状，建立 72 对需求与验收、14 个隔离场景、权限与数据契约。规划文档分阶段提交，依次为[现状](https://github.com/Dotds/KLineAtlas/commit/1ee6d1293dcc1857c020aeab9992f6a312358226)、[权限](https://github.com/Dotds/KLineAtlas/commit/d2a52940ea32a6911c2d932e804dc53387a5ff6d)、[版本需求](https://github.com/Dotds/KLineAtlas/commit/b241637bb9de91b51eecb8a5957638af80347f45)、[技术交接](https://github.com/Dotds/KLineAtlas/commit/e8bb0e103d616a02d7c74c9196c5b6a124b5c2e0)及[图文评审稿](https://github.com/Dotds/KLineAtlas/commit/d4a47fda743d874fb87edac09f9029cfaa0b450c)。
 
 执行 `python3 product/plan.py --check --pack` 校验目录顺序、需求与验收映射、链接、JSON 和交接包。以上只校验文档，应用账户、按人授权、私人分组及后续功能均未上线。
+
+## 15 · 受邀登录与会话隔离 v0.8.0-alpha.1
+
+[服务说明](service/README.md) · [数据模型与行级安全](service/atlas_service/migrations/001_accounts.sql) · [登录流程与接口](service/atlas_service/app.py) · [测试](service/tests) · [版本记录](CHANGELOG.md)
+
+新增独立的账户版服务 `service/`，个人版静态站与发布包不变。实现 v0.8 的六条需求：受邀加入、识别同一人、控制会话、撤销设备、安全换人、登录回跳。61 项自动化用例在真实 PostgreSQL、真实 HTTP 与 Chromium 上通过。
+
+- 应用角色不拥有表，也没有绕过行级安全的权限；私人表按站点与本人隔离。
+- 登录使用 OpenID Connect 授权码流程与 PKCE，会话只保存令牌摘要。
+- 账户服务的 CI 作业已写入 `.github/workflows/ci.yml`，因推送通道缺少 workflows 权限尚未推送，需手动应用；真实身份提供方登录待域名与回调配置后验证。
+- 合并前主分支基线仍为 v0.7.0-alpha.1。回退方式：移除 `service/` 与 CI 中新增的作业即可，个人版没有迁移。

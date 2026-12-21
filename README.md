@@ -8,7 +8,7 @@
 
 [产品规划 PDF](product/KLineAtlas-Plan.pdf) · [十二版产品路线图](product/README.md) · [下载产品交接包](https://github.com/Dotds/KLineAtlas/raw/refs/heads/main/product/KLineAtlas-Handoff.zip) · [已交付与待补功能](product/BASELINE.md) · [角色与个人数据隔离设计](product/ACCESS.md)
 
-当前版本的自选和目标价按浏览器保存。多人账户、私人分组与云同步处于规划阶段。
+当前版本的自选和目标价按浏览器保存。多人账户的受邀登录与会话隔离已在独立的[账户版服务](service/README.md)实现（v0.8），私人分组与云同步仍在规划。
 
 ## 打开即看实时行情
 
