@@ -539,6 +539,7 @@ body:has(#desk.expanded:not([hidden])) .workbar{justify-content:center}
 .oldBadge{background:#fff2df;padding:2px 6px;border-radius:5px}
 .meta{flex-wrap:wrap;row-gap:2px}
 #directoryStatus{color:var(--sub)}
+.sourceGrid .copy{overflow-wrap:anywhere}
 .addSymbols .row{gap:8px;margin-bottom:10px}
 .addSymbols #ticker{width:min(100%,260px);font-size:14px;min-height:38px}
 .addSymbols .bt{min-height:36px}

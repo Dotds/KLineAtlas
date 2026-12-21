@@ -252,3 +252,15 @@ test('directory additions subscribe and clear, restored spot/stock aliases never
   click({},'clear');assert.equal(run("P.has('NFLXUSDT.P')"),false);
   assert.equal(run('code()'),'BTCUSDT.P');
 });
+test('Shanghai and Shenzhen shortcuts select mainland stocks without contacting Binance for those tickers',()=>{
+  const {run,el,click}=app();
+  for(const [s,key] of [['600519','600519.SH'],['sh603728','603728.SH'],['000001','000001.SZ'],['sz300750','300750.SZ']]){
+    el.search.value=s;run('renderList()');
+    assert.ok(el.list.innerHTML.includes(s.replace(/^(sh|sz)/,'')));
+    run("$('ticker')").value=s;click({},'add');
+    assert.equal(run('code()'),key);assert.equal(run('streamed(code())'),false);
+    assert.equal(run('allowed(code(),"1m")'),true);
+  }
+  assert.equal(run("custom('999999')"),-1);
+  assert.equal(run("custom('600519<script>')"),-1);
+});

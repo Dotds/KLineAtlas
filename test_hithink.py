@@ -15,6 +15,12 @@ class HithinkTests(unittest.TestCase):
             self.assertEqual(H.route(bad, server.validate)[0], 400)
         self.assertEqual(H.route({"symbols":[S]}, server.validate)[0], 503)
 
+    @patch.dict("os.environ", {"HITHINK_API_KEY": "old-name"}, clear=True)
+    def test_official_key_name_and_legacy_configuration(self):
+        self.assertEqual(H.api_key(), "old-name")
+        with patch.dict("os.environ", {"HITHINK_FINANCE_API_KEY": "current-name"}):
+            self.assertEqual(H.api_key(), "current-name")
+
     @patch("hithink.fetch")
     def test_wave(self, fetch):
         fetch.return_value = {"timestamp":T, "item":[{"thscode":S,"prev_price":8,"last_price":9}]}

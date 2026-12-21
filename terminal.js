@@ -143,7 +143,7 @@ function paintPrice(){
     const d=q.prev?(q.price/q.prev-1)*100:null;
     const badge=issue?`<small class="oldBadge">${state} · 上次价</small>`:'';
     $('price').innerHTML=`<strong>${fmt(q.price)}</strong><span class="unit">${term()[3]}</span>${badge|| (d==null?'':`<b class="${tone(d)}">${pct(d)}</b><small>${streamed(s)?'24h':'较昨收'}</small>`)}`;
-    const src=streamed(s)?'币安永续 · '+(q.trade?'聚合成交':q.snapshot?'24h 快照':'最新价'):q.source;
+    const src=streamed(s)?'币安永续 · '+(q.trade?'聚合成交':q.snapshot?'24h 行情':'最新价'):q.source;
     const clock=new Date(q.t).toISOString().slice(11,19);
     $('liveMeta').textContent=src+' · '+state+' · '+clock+' UTC · '+ageText(q.t)+(cnSource(s)?'（批次）':streamed(s)?'':' · 可能延迟');
   }else{
@@ -242,19 +242,17 @@ function watchQuotes(){
       if(P.has(s))processQuote(s,{t:v.t,price:v.price,prev:tickets[s]?.prev,source:'币安永续',trade:true});
     }
   }
-  {
-    cancelFuture();futureKey=fkey;
-    cancelFuture=P.subscribe(future,item=>{
-      if(futureKey!==fkey||!following())return;
-      if(item.kind==='marketLost'){
-        P.keys.forEach(s=>processQuote(s,null));
-        if(future===code()){mark=null;trades=[]}
-        return;
-      }
-      if(item.kind==='depthLost'){if(future===code())book=null;return}
-      consume(item);
-    });
-  }
+  cancelFuture();futureKey=fkey;
+  cancelFuture=P.subscribe(future,item=>{
+    if(futureKey!==fkey||!following())return;
+    if(item.kind==='marketLost'){
+      P.keys.forEach(s=>processQuote(s,null));
+      if(future===code()){mark=null;trades=[]}
+      return;
+    }
+    if(item.kind==='depthLost'){if(future===code())book=null;return}
+    consume(item);
+  });
 }
 function marketEvents(){
   if(!following()||!count||!['history','stream'].includes(connection))return;

@@ -33,17 +33,24 @@ const stamp=t=>iso(t).slice(5);
 const observe=msg=>{$('notice').hidden=!msg;$('notice').textContent=msg};
 let pending=[],catalogState='正在核对交易所目录',catalogLoad=null,catalogData=null;
 const remember=()=>{try{localStorage.setItem('atlas.v3',JSON.stringify({reverse,custom:[...symbols.slice(base),...pending].slice(0,50)}))}catch{}};
+function stockKey(input){
+  if(/^(SH|SZ)\d{6}$/.test(input))return input.slice(2)+'.'+input.slice(0,2);
+  if(/^6\d{5}$/.test(input))return input+'.SH';
+  if(/^[03]\d{5}$/.test(input))return input+'.SZ';
+  if(/^\d{1,5}\.HK$/.test(input))return Number(input.split('.')[0])+'.HK';
+  return M.cn(input)||M.hk(input)?input:null;
+}
 function custom(value){
   if(typeof value!=='string')return -1;
   let s=value.toUpperCase().trim();
-  const key=P.lookup(s);
+  const stock=stockKey(s),key=stock?null:P.lookup(s);
   if(key){
     if(symbols.includes(key))return symbols.indexOf(key);
     if(symbols.length>=base+50)return -1;
     return AtlasCatalog.append(key,P.enroll(key));
   }
-  if(/^\d{1,5}\.HK$/.test(s))s=Number(s.split('.')[0])+'.HK';
-  if(!M.hk(s)&&!M.cn(s))return -1;
+  if(!stock)return -1;
+  s=stock;
   if(symbols.includes(s))return symbols.indexOf(s);
   if(symbols.length>=base+50)return -1;
   const kind=M.hk(s)?5:4;
@@ -103,7 +110,7 @@ let lastPicker='',lastList='';
 function renderList(){
   const query=$('search').value.trim().toUpperCase(),scope=+$('market').value;
   let total=0;
-  const found=query&&P.lookup(query);
+  const found=query&&(stockKey(query)||P.lookup(query));
   const options=(isFile()?'<option value="-1">本地 CSV</option>':'')+order().map(i=>`<option value="${i}">${instrument(i)}</option>`).join('');
   if(lastPicker!==options){$('picker').innerHTML=options;lastPicker=options}
   const selectedCode=String(isFile()?-1:active);
@@ -127,7 +134,7 @@ function renderList(){
       <span><b>${s}</b><small>${perp?'永续 · ':''}${name}</small></span>${spark(data)}
       <span class="num">${data.length?`<b>${fmt(data.at(-1).c)}</b><span class="${tone(change)}">${pct(change)}</span>`:`<small>${hint}</small>`}</span></button>`;
   }).join('')||'<p class="copy pad">没有匹配的标的。</p>';
-  if(found&&!symbols.includes(found))entries=`<button class="event pad" data-enroll="${found}"><span>加入 ${found.slice(0,-2)} 永续</span>＋</button>`;
+  if(found&&!symbols.includes(found))entries=`<button class="event pad" data-enroll="${found}"><span>加入 ${found.endsWith('.P')?found.slice(0,-2)+' 永续':found}</span>＋</button>`;
   entries+='<button class="event pad" data-page="2"><span>添加代码或导入文件</span>＋</button>';
   if(lastList!==entries){$('list').innerHTML=entries;lastList=entries}
   $('num').textContent=total;
@@ -372,7 +379,7 @@ function sources(){
   $('sources').innerHTML=`<div class="sectionTop"><div><h1>数据源</h1><p class="copy">打开页面即向对应来源请求自选行情。仅在获准的地区和用途下使用。导入 CSV 或逐根回放会暂停连接。</p></div><button class="bt" data-page="0">返回看盘</button></div>
   <div class="sourceGrid">
   <article class="panel addSymbols"><span class="tag green">币安 USDT 永续</span><h2>添加品种</h2>
-    <p class="copy">输入美股代码、合约代码或沪深港代码。NVDA.US 打开 NVDAUSDT 永续，XAU/USD 打开黄金永续。合约以 USDT 计价，价格可能与正股或现货不同。</p>
+    <p class="copy">输入合约、美股或沪深港代码。沪深股票也可以输入 6 位数字。NVDA.US 打开 NVDAUSDT 永续，XAU/USD 打开黄金永续。合约以 USDT 计价，价格可能与正股或现货不同。</p>
     <div class="row"><input id="ticker" list="pairs" placeholder="MSFT.US / ETH / 600519.SH" aria-label="新增代码" maxlength="32" autocomplete="off"><datalist id="pairs"></datalist>
     <button class="bt solid" id="add">添加并连接</button><button class="bt" id="clear">清除新增</button></div>
     <div class="row"><small id="directoryStatus"></small><button class="bt" id="refreshInfo">刷新目录</button></div>
@@ -385,7 +392,7 @@ function sources(){
   <article class="panel"><span class="tag orange">快照 · 可能延迟</span><h2>沪深与港股</h2>
     <p class="copy">默认用腾讯网页参考报价，每批最多 20 个代码，每批完成后等 20 秒。沪深支持分时、分钟及日周月 K，港股支持日周月 K。网页接口可能延迟或中断。</p>
     <div class="row"><button class="bt solid" data-provider="web">沪深网页行情</button><button class="bt" data-link="${symbols.indexOf('700.HK')}">港股网页行情</button></div>
-    <p class="copy">本机运行 server.py 并设置 HITHINK_API_KEY 后，可用同花顺获取沪深批量快照与日周月 K。长桥需本机账户及行情权限，提供历史查询。密钥只在本机配置。</p>
+    <p class="copy">本机运行 server.py 并设置 HITHINK_FINANCE_API_KEY 后，可用同花顺获取沪深批量快照与日周月 K。长桥需本机账户及行情权限，提供历史查询。密钥只在本机配置。</p>
     <div class="row"><button class="bt" data-provider="ths">同花顺 · A 股</button><button class="bt" data-provider="broker">长桥 · 沪深港</button></div></article>
   <article class="panel"><span class="tag">离线</span><h2>本地 CSV · 逐根分析</h2><p class="copy">导入最多 5000 根已收盘数据，时间含时区且严格递增。表头为 time,open,high,low,close,volume，时间含时区。文件仅在本机处理。</p>
    <div class="row"><button class="bt" id="localfile">选择文件</button><a href="https://github.com/Dotds/KLineAtlas" target="_blank" rel="noopener">项目文档</a></div></article></div>

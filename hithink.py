@@ -18,8 +18,12 @@ class NoRedirect(HTTPRedirectHandler):
         raise ValueError("unexpected data host")
 
 
+def api_key():
+    return os.getenv("HITHINK_FINANCE_API_KEY") or os.getenv("HITHINK_API_KEY")
+
+
 def fetch(action, params):
-    key = os.getenv("HITHINK_API_KEY")
+    key = api_key()
     if not key:
         raise KeyError("unconfigured")
     url = "https://fuyao.aicubes.cn/api/a-share/prices/" + action + "?" + urlencode(params)
@@ -96,4 +100,4 @@ def route(params, validate):
                 return 200, result
         return 400, {}
     except Exception:
-        return (502, {"error": "provider"}) if os.getenv("HITHINK_API_KEY") else (503, {"error": "configuration"})
+        return (502, {"error": "provider"}) if api_key() else (503, {"error": "configuration"})
