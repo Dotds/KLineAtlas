@@ -32,7 +32,7 @@ async def _markets(request, principal, conn):
         return [], None
     try:
         cur = await conn.execute(
-            "SELECT provider, market, actions,basis_ref, valid_from, valid_to FROM atlas.site_licenses WHERE site_id = %s",
+            "SELECT provider, market, actions,basis_ref, valid_from, valid_to FROM atlas.site_licenses WHERE site_id = %s AND audience='site' AND verified_at<=clock_timestamp() AND valid_to IS NOT NULL AND trim(basis_ref)<>''",
             (principal.site_id,),
         )
         licenses = await cur.fetchall()
@@ -111,7 +111,7 @@ async def _authorize(request, principal, conn, action: str):
         return None, error
     instrument_id = request.query_params.get("instrument_id", "")
     cur = await conn.execute(
-        "SELECT id, provider, market FROM atlas.instruments WHERE id = %s AND status = 'active'",
+        "SELECT * FROM atlas.instruments WHERE id = %s AND status = 'active'",
         (instrument_id,),
     )
     row = await cur.fetchone()
@@ -144,57 +144,55 @@ async def recheck(request, principal, conn, action):
     return error
 
 
-async def quotes(request, principal, conn):
-    row, error = await _authorize(request, principal, conn, "quote")
-    if error:
-        return error
-    try:
-        data = await request.app.state.market.quotes([row["id"]])
-    except ProviderUnavailable as failure:
-        return api_error(request, 503, "provider_unavailable", str(failure))
-    error = await recheck(request, principal, conn, "quote")
-    if error:
-        return error
-    return JSONResponse({"authz_version": principal.authz_version, "quotes": data})
+async def read_data(provider, row, action, frame="15m", before=None):
+    if hasattr(provider, "read"):
+        return await provider.read(row, action, frame, before)
+    if action == "bars":
+        return {"bars": await provider.bars(row["id"], frame)}
+    if action == "quote":
+        return (await provider.quotes([row["id"]]))[row["id"]]
+    return await provider.depth(row["id"])
 
 
-async def bars(request, principal, conn):
-    row, error = await _authorize(request, principal, conn, "bars")
+async def market_request(request, principal, conn):
+    from .sources import FRAMES, trading
+    from .private import Private
+
+    action = request.url.path.rsplit("/", 1)[1]
+    if action == "quotes":
+        action = "quote"
+    row, error = await _authorize(request, principal, conn, action)
     if error:
         return error
     frame = request.query_params.get("frame", "15m")
+    before = request.query_params.get("before", "")
+    if frame not in FRAMES or (
+        before and not (before.isascii() and before.isdigit() and len(before) <= 14)
+    ):
+        return api_error(request, 422, "invalid", "周期或时间无效")
     try:
-        data = await request.app.state.market.bars(row["id"], frame)
+        data = await read_data(
+            request.app.state.market,
+            row,
+            action,
+            frame,
+            int(before) if before else None,
+        )
     except ProviderUnavailable as failure:
         return api_error(request, 503, "provider_unavailable", str(failure))
-    error = await recheck(request, principal, conn, "bars")
+    session = await trading(Private(conn, principal, []), row)
+    error = await recheck(request, principal, conn, action)
     if error:
         return error
-    return JSONResponse(
-        {
-            "authz_version": principal.authz_version,
-            "instrument_id": row["id"],
-            "frame": frame,
-            "bars": data,
-        }
-    )
-
-
-async def depth(request, principal, conn):
-    row, error = await _authorize(request, principal, conn, "depth")
-    if error:
-        return error
-    try:
-        data = await request.app.state.market.depth(row["id"])
-    except ProviderUnavailable as failure:
-        return api_error(request, 503, "provider_unavailable", str(failure))
-    error = await recheck(request, principal, conn, "depth")
-    if error:
-        return error
-    return JSONResponse(
-        {
-            "authz_version": principal.authz_version,
-            "instrument_id": row["id"],
-            "depth": data,
-        }
-    )
+    response = {
+        "authz_version": principal.authz_version,
+        "instrument_id": row["id"],
+        "session": session,
+    }
+    if action == "bars":
+        response.update(frame=frame, **data)
+    if action == "quote":
+        response["quotes"] = {row["id"]: data}
+    if action == "depth":
+        response["depth"] = data
+    return JSONResponse(response)

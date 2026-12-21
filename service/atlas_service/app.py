@@ -22,7 +22,7 @@ from starlette.routing import Route
 
 from . import management, pages
 from . import market as market_routes
-from . import private, watch
+from . import private, watch, sources
 from .config import Config
 from .db import create_pool, set_context, transaction
 from .oidc import OidcAdapter, OidcError, OidcUnavailable
@@ -727,6 +727,7 @@ def create_app(config: Config, *, oidc: OidcAdapter | None = None, market=None) 
             app.state.pool, app.state.site = pool, site
             yield
         finally:
+            if isinstance(app.state.market,sources.Sources):await app.state.market.close()
             await pool.close()
 
     page, api = requires_session(page=True), requires_session()
@@ -755,9 +756,9 @@ def create_app(config: Config, *, oidc: OidcAdapter | None = None, market=None) 
         Route("/static/account.js", account_js),
         Route("/api/v1/me/capabilities", api(market_routes.capabilities)),
         Route("/api/v1/instruments", api(market_routes.instruments)),
-        Route("/api/v1/quotes", api(market_routes.quotes)),
-        Route("/api/v1/bars", api(market_routes.bars)),
-        Route("/api/v1/depth", api(market_routes.depth)),
+        Route("/api/v1/quotes", api(market_routes.market_request)),
+        Route("/api/v1/bars", api(market_routes.market_request)),
+        Route("/api/v1/depth", api(market_routes.market_request)),
         Route("/api/v1/admin/members", api(management.list_members)),
         Route("/api/v1/admin/members/{member_id}", api(management.set_member_status), methods=["PATCH"]),
         Route("/api/v1/admin/members/{member_id}/grants", api(management.put_grants), methods=["PUT"]),
@@ -767,6 +768,7 @@ def create_app(config: Config, *, oidc: OidcAdapter | None = None, market=None) 
         Route("/api/v1/admin/transfers", api(management.create_transfer), methods=["POST"]),
         Route("/api/v1/admin/transfers/{transfer_id}/accept", api(management.accept_transfer), methods=["POST"]),
         Route("/api/v1/admin/transfers/{transfer_id}", api(management.cancel_transfer), methods=["DELETE"]),
+        Route("/api/v1/admin/status",api(management.status)),
         Route("/api/v1/admin/audit", api(management.list_audit)),
         Route("/healthz", health),
     ], lifespan=lifespan)
@@ -776,7 +778,7 @@ def create_app(config: Config, *, oidc: OidcAdapter | None = None, market=None) 
         client_secret=config.oidc_client_secret, scopes=config.oidc_scopes,
         redirect_uri=config.redirect_uri)
     app.state.limiter = RateLimiter(config.auth_rate_per_minute)
-    app.state.market = market or market_routes.UnconfiguredProvider()
+    app.state.market = market or sources.Sources()
     issuer = urlsplit(config.oidc_issuer)
     app.add_middleware(Guard, csp=content_security_policy(f"{issuer.scheme}://{issuer.netloc}"),
                        secure=config.secure_cookies)

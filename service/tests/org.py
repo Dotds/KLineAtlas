@@ -63,6 +63,7 @@ def setup_site(service, stub):
         "INSERT INTO atlas.site_licenses (site_id, provider, market, actions, basis_ref)"
         " VALUES (%s, 'tencent', 'cn', %s, 'LIC-CN-1'), (%s, 'binance', 'perp', %s, 'LIC-PERP-1')",
         (service.site_id, ALL_ACTIONS, service.site_id, ALL_ACTIONS))
+    service.execute("UPDATE atlas.site_licenses SET audience='site', verified_at=now(),valid_to=now()+interval '90 days'")
     service.execute(
         "INSERT INTO atlas.instruments (id, provider, market, kind, native_symbol, name, quote_ccy, tick) VALUES"
         " ('i_xshg_603728', 'tencent', 'cn', 'equity', '603728', '鸣志电器', 'CNY', 0.01),"

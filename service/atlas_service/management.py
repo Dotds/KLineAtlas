@@ -675,3 +675,27 @@ async def policy(request, principal, conn):
             "authz_version": target["authz_version"],
         }
     )
+
+
+async def status(request, principal, conn):
+    if principal.role not in ("admin", "owner", "auditor"):
+        return api_error(request, 403, "forbidden", "仅限管理人员")
+    items = await (
+        await conn.execute("""SELECT provider,market,actions,audience,basis_ref,
+     verified_at::text AS verified,valid_to::text AS expires,
+     CASE WHEN audience<>'site' OR verified_at IS NULL OR valid_to IS NULL OR verified_at>now()
+          OR valid_from>now() OR valid_to<=now() THEN '未启用'
+          WHEN valid_to<=now()+interval '7 days' THEN '7 天内到期'
+          WHEN valid_to<=now()+interval '30 days' THEN '30 天内到期' ELSE '有效' END AS state FROM atlas.site_licenses""")
+    ).fetchall()
+    transfers = await (
+        await conn.execute("""SELECT id::text,expires_at::text AS expires FROM atlas.transfers
+        WHERE expires_at>now() AND cancelled_at IS NULL AND accepted_at IS NULL""")
+    ).fetchall()
+    return JSONResponse(
+        {
+            "licenses": items,
+            "transfers": transfers,
+            "quality": getattr(request.app.state.market, "report", lambda: [])(),
+        }
+    )
