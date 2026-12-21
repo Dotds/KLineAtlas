@@ -4,6 +4,7 @@ import os, sys, psycopg
 
 
 def cleanup(conn):
+    conn.execute("DELETE FROM atlas.auth_requests WHERE expires_at <= now()")
     conn.execute("""DELETE FROM atlas.private_objects WHERE
      (kind IN ('receipt','export') AND updated_at<=now()-interval '24 hours') OR
      (kind='change' AND updated_at<=now()-interval '30 days') OR

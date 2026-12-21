@@ -34,3 +34,32 @@ jobs:
         run: |
           python -m pytest -ra --junitxml=report.xml
           python -c "import xml.etree.ElementTree as ET; root=ET.parse('report.xml'); assert not root.findall('.//skipped') and root.findall('.//testcase')"
+  image-install:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: disposable
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s
+          --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: docker build -t atlas-ci -f service/Dockerfile .
+      - name: Install, migrate twice and boot the non-root image
+        run: |
+          docker run --rm -i --network host --no-healthcheck \
+            -e ATLAS_DISPOSABLE=1 -e ATLAS_DB_NAME=atlas_ci_install \
+            -e ATLAS_ADMIN_DATABASE_URL=postgresql://postgres:disposable@127.0.0.1:5432/postgres \
+            -e ATLAS_DB_OWNER_PASSWORD=testowner -e ATLAS_DB_APP_PASSWORD=testapp \
+            -e ATLAS_OWNER_DATABASE_URL=postgresql://atlas_owner:testowner@127.0.0.1:5432/atlas_ci_install \
+            -e ATLAS_DATABASE_URL=postgresql://atlas_app:testapp@127.0.0.1:5432/atlas_ci_install \
+            -e ATLAS_ORIGIN=http://127.0.0.1:18182 -e ATLAS_SITE_SLUG=ci-install \
+            -e ATLAS_OIDC_ISSUER=https://id.example.test -e ATLAS_OIDC_CLIENT_ID=ci \
+            atlas-ci bash -s < service/tests/install.sh
