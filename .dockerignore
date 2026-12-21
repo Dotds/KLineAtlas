@@ -12,3 +12,4 @@
 !service/atlas_service/static/
 !service/atlas_service/static/*.js
 !service/atlas_service/static/*.css
+!service/atlas_service/static/desk.html
