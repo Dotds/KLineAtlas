@@ -386,7 +386,8 @@ footer {
 }
 #toast {
   position: fixed;
-  bottom: 30px;
+  bottom: 68px;
+  pointer-events: none;
   left: 50%;
   transform: translateX(-50%);
   background: #203957;

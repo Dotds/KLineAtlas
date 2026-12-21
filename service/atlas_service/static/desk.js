@@ -14,7 +14,9 @@ const esc = (s) =>
 const fmt = (n) =>
   n == null
     ? "—"
-    : Number(n).toLocaleString("en-US", { maximumFractionDigits: 9 });
+    : Number(n).toLocaleString("en-US", {
+        maximumFractionDigits: Math.abs(n) >= 1 ? 4 : 8,
+      });
 const time = (t) => new Date(t).toLocaleString("zh-CN", { hour12: false });
 const query = (p) => new URLSearchParams(p).toString();
 const S = {
@@ -149,6 +151,7 @@ window.addEventListener("beforeunload", (e) => {
   }
 });
 window.addEventListener("atlas-lock", () => {
+  disconnect();
   S.locked = true;
   S.scan++;
   S.epoch++;
@@ -218,6 +221,7 @@ async function refresh() {
   $("sync").textContent = "已同步 · " + data.total + " 只";
 }
 function wipe() {
+  disconnect();
   S.epoch++;
   S.scan++;
   S.current = null;

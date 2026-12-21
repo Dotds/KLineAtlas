@@ -12,6 +12,7 @@ const choices = {
   "1M": "月K",
 };
 const qualities = {
+  push: "推送",
   stale: "过期",
   snapshot: "快照",
   gap: "缺口",
@@ -61,6 +62,7 @@ function nav() {
 }
 async function openSymbol(item, frames = S.frames, line = false, blind = null) {
   if (!item) return;
+  disconnect();
   const id = ++S.epoch;
   S.current = item;
   S.frames = frames;
@@ -126,6 +128,7 @@ async function openSymbol(item, frames = S.frames, line = false, blind = null) {
     });
   if (blind) return replayAt(blind.cutoff, blind.digest);
   await update();
+  if (id === S.epoch) connectLive();
 }
 function controls() {
   const replay = !!S.blind;
@@ -238,22 +241,36 @@ async function update() {
     return;
   const epoch = (S.busy = S.epoch);
   const jobs = [];
-  if (can("quote"))
+  if (
+    can("quote") &&
+    !(S.quote?.quality === "push" && Date.now() - S.quote.t < 12000)
+  )
     jobs.push(
       (async () => {
         try {
           const d = await api(
             "quotes?" + query({ instrument_id: S.current.id }),
           );
-          if (epoch === S.epoch && d.authz_version === S.version)
+          if (
+            epoch === S.epoch &&
+            d.authz_version === S.version &&
+            (S.quote?.t || 0) <= d.quotes[S.current.id].t
+          )
             S.quote = { ...d.quotes[S.current.id], session: d.session };
         } catch {
-          if (epoch === S.epoch) S.quote = null;
+          if (epoch === S.epoch && S.quote?.quality !== "push") S.quote = null;
         }
       })(),
     );
-  if (can("bars")) jobs.push(...S.panes.map((p) => load(p)));
-  else S.panes.forEach((p) => (p.status = "暂无历史权限"));
+  if (can("bars")) {
+    const lower = S.slow && Date.now() - (S.refreshAll || 0) < 15000;
+    jobs.push(
+      ...S.panes
+        .filter((p, i) => !i || !lower || !p.rows.length)
+        .map((p) => load(p)),
+    );
+    if (!lower) S.refreshAll = Date.now();
+  } else S.panes.forEach((p) => (p.status = "暂无历史权限"));
   try {
     await Promise.all(jobs);
     if (epoch === S.epoch) render();
@@ -343,10 +360,11 @@ function overlay(plot, rows, ind) {
   return '<svg class="overlay" width="100%" height="100%">' + lines + "</svg>";
 }
 function render() {
-  if (S.locked || !S.current || document.hidden) return;
+  if (S.locked || !S.current || document.hidden || !first()) return;
   const start = performance.now(),
     q = S.quote,
     p = first();
+  if (q?.quality === "push" && Date.now() - q.t > 15000) q.quality = "stale";
   $("price").textContent = fmt(S.blind ? p.rows.at(-1)?.c : q?.price);
   $("origin").textContent = [
     S.current.provider,
@@ -775,3 +793,68 @@ async function indicators() {
     $("templates").append(row);
   });
 }
+
+// A single connection follows the selected contract. Snapshot fallback keeps its own clock.
+function disconnect() {
+  S.feed?.close();
+  S.feed = null;
+  clearTimeout(S.retry);
+  clearTimeout(S.paint);
+}
+function connectLive() {
+  disconnect();
+  if (
+    S.locked ||
+    document.hidden ||
+    S.blind ||
+    S.current?.provider !== "binance" ||
+    !can("quote") ||
+    !window.EventSource
+  )
+    return;
+  const epoch = S.epoch,
+    p = first();
+  const feed = (S.feed = new EventSource(
+    "/api/v1/live?" + query({ instrument_id: S.current.id, frame: p.frame }),
+  ));
+  feed.onmessage = (event) => {
+    if (feed !== S.feed || epoch !== S.epoch || S.blind) return;
+    const { version, quote, bar } = JSON.parse(event.data);
+    if (version !== S.version) {
+      wipe();
+      guard(sync);
+      return;
+    }
+    if (quote && quote.t >= (S.quote?.t || 0)) S.quote = quote;
+    if (bar && can("bars") && p.rows.length) {
+      const combined = util.merge(p.rows, [bar], S.current.step);
+      const prev = p.rows.at(-1);
+      if (combined.dispute) p.status = "disputed";
+      if (bar.t > prev.end || (bar.t === prev.end && !prev.closed))
+        p.status = "gap";
+      p.rows = combined.rows.slice(-4000);
+    }
+    if (!S.paint)
+      S.paint = setTimeout(
+        () => {
+          S.paint = null;
+          if (S.epoch === epoch) render();
+        },
+        S.slow ? 1500 : 450,
+      );
+  };
+  feed.onerror = () => {
+    if (feed !== S.feed) return;
+    disconnect();
+    if (S.quote?.quality === "push") S.quote.quality = "offline";
+    if (!S.locked) {
+      render();
+      S.retry = setTimeout(connectLive, 10000);
+    }
+  };
+}
+window.addEventListener("atlas-lock", disconnect);
+window.addEventListener("pagehide", disconnect);
+document.addEventListener("visibilitychange", () =>
+  document.hidden ? disconnect() : connectLive(),
+);

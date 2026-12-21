@@ -22,7 +22,7 @@ from starlette.routing import Route
 
 from . import management, pages
 from . import market as market_routes
-from . import private, watch, sources, research, alerts, privacy
+from . import private, watch, sources, research, alerts, privacy, live
 from .config import Config
 from .db import create_pool, set_context, transaction
 from .oidc import OidcAdapter, OidcError, OidcUnavailable
@@ -791,6 +791,7 @@ def create_app(config: Config, *, oidc: OidcAdapter | None = None, market=None) 
         Route("/static/account.js", account_js),
         Route("/api/v1/me/capabilities", api(market_routes.capabilities)),
         Route("/api/v1/instruments", api(market_routes.instruments)),
+        Route("/api/v1/live",api(live.live)),
         Route("/api/v1/quotes", api(market_routes.market_request)),
         Route("/api/v1/bars", api(market_routes.market_request)),
         Route("/api/v1/depth", api(market_routes.market_request)),
