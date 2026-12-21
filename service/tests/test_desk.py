@@ -99,3 +99,73 @@ async def test_mobile_workspace(org, stub):
             raise
         finally:
             await browser.close()
+
+
+@pytest.mark.browser
+@pytest.mark.anyio
+async def test_manage_and_private_panels(org, stub):
+    from .test_watchlists import edit, read
+    from .test_research import setup
+
+    setup(org)
+    c = org.alice
+    g = read(c)["groups"][0]["id"]
+    edit(c, {"op": "add", "list_ids": [g], "instrument_ids": [A]})
+    async with playwright_api.async_playwright() as pw:
+        browser = await pw.chromium.launch(args=["--no-sandbox"])
+        errors = []
+        try:
+            admin = await sign_in(
+                await browser.new_context(), org.service, stub, "carol"
+            )
+            admin.on("pageerror", lambda e: errors.append(str(e)))
+            admin.set_default_timeout(4500)
+            await admin.goto(org.service.base_url + "/desk")
+            await admin.get_by_text("管理", exact=True).click()
+            await admin.wait_for_selector("#members .cell")
+            assert "林安私有" not in await admin.content()
+            await (
+                admin.locator("#members .cell")
+                .filter(has_text="林安")
+                .get_by_text("授权", exact=True)
+                .click()
+            )
+            await admin.wait_for_selector("#rules .cell")
+            await admin.click("#close")
+            p = await sign_in(await browser.new_context(), org.service, stub, "alice")
+            p.on("pageerror", lambda e: errors.append(str(e)))
+            p.set_default_timeout(4500)
+            await p.goto(org.service.base_url + "/desk")
+            await p.wait_for_selector("#plots svg")
+
+            async def button(label):
+                await p.get_by_role("button", name=label, exact=True).click()
+
+            await button("画线")
+            await button("水平线")
+            p.on("dialog", lambda d: d.accept())
+            await p.locator("#plots").click(position={"x": 120, "y": 150})
+            await p.wait_for_selector("#plots .overlay line",state="attached")
+            await button("画线")
+            await button("撤销上一步")
+            await p.wait_for_selector("#plots .overlay line",state="detached")
+            await button("指标")
+            await p.fill("#paramfast", "35")
+            await button("应用")
+            await p.wait_for_selector("#warning")
+            await button("恢复默认")
+            await button("档案")
+            await button("核对并归档")
+            await p.wait_for_selector("#log")
+            await p.click("#close")
+            await button("筛选")
+            await button("开始扫描")
+            await p.wait_for_selector("#results .card")
+            await p.click("#close")
+            await button("提醒")
+            await p.fill("#target", "10.00")
+            await button("保存提醒")
+            await p.wait_for_selector("#rules .cell")
+            assert not errors
+        finally:
+            await browser.close()

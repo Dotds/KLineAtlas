@@ -116,6 +116,8 @@ function personal() {
   );
 }
 async function adminPanel() {
+  const ticket = ++modalID,
+    epoch = S.epoch;
   const status = await api("admin/status"),
     owner = S.me.role === "owner",
     audit = S.me.role === "auditor";
@@ -124,6 +126,7 @@ async function adminPanel() {
     await api("admin/" + path, body, method, headers);
     return adminPanel();
   };
+  if (ticket !== modalID || epoch !== S.epoch) return;
   panel(
     "成员与权限",
     '<div id="members"></div><h3>来源许可</h3>' +
@@ -314,6 +317,8 @@ async function adminPanel() {
     );
 }
 async function editPolicy(m, delegating) {
+  const ticket = ++modalID,
+    epoch = S.epoch;
   const path = "admin/members/" + m.id + "/",
     policy = await api(path + "policy"),
     key = delegating ? "delegations" : "grants",
@@ -346,6 +351,7 @@ async function editPolicy(m, delegating) {
       $("rules").append(row);
     }
   };
+  if (ticket !== modalID || epoch !== S.epoch) return;
   panel(
     (delegating ? "委派给 " : "授权给 ") + m.display_name,
     '<div id="rules"></div><h3>新增规则</h3><div class="row"><input id="provider" placeholder="来源 binance"><input id="market" placeholder="市场 perp"></div><label>范围<input id="scope" placeholder="完整品种 ID，逗号分隔或 ALL"></label><div class="row wrap">' +
@@ -412,7 +418,10 @@ async function editPolicy(m, delegating) {
   renderRules();
 }
 async function depth() {
+  const ticket = ++modalID,
+    epoch = S.epoch;
   const d = await api("depth?" + query({ instrument_id: S.current.id }));
+  if (ticket !== modalID || epoch !== S.epoch) return;
   panel(
     "五档盘口",
     ["asks", "bids"]
@@ -439,8 +448,10 @@ async function archive() {
   const path =
     "me/events?" + query({ instrument_id: S.current.id, frame: first().frame });
   const showHistory = async (save) => {
-    const d = await api(path, save ? {} : undefined),
-      latest = new Map(d.history.map((x) => [x.id, x]));
+    const ticket = ++modalID,
+      epoch = S.epoch;
+    const d = await api(path, save ? {} : undefined);
+    if (ticket !== modalID || epoch !== S.epoch) return;
     panel(
       "结构档案 · " + d.rule,
       '<p>当前品种和周期。保存时由服务重新计算，保留历史版本。</p><div class="row"><select id="history"><option>现行记录</option><option>当时记录</option><option>修订</option><option>撤回</option></select><input id="asOf" type="datetime-local" aria-label="查询截止时间"></div><div id="log"></div>',
@@ -479,8 +490,11 @@ async function archive() {
   return showHistory(false);
 }
 async function scanPanel() {
+  const ticket = ++modalID,
+    epoch = S.epoch;
   const path = "me/settings/filters",
     templates = await api(path);
+  if (ticket !== modalID || epoch !== S.epoch) return;
   panel(
     "自选筛选",
     '<label>分组<select id="sg">' +
@@ -545,7 +559,10 @@ async function scanPanel() {
           .forEach((e) => (e.checked = v.events.includes(e.value)));
       }),
     );
-  if (S.results.length) renderResults();
+  if (S.results.length) {
+    renderResults();
+    dialog.scrollTop = S.returnScroll || 0;
+  }
 }
 async function cancelScan() {
   S.scan++;
@@ -625,9 +642,12 @@ async function scan(body) {
   await Promise.all(Array.from({ length: 4 }, next));
 }
 async function alertPanel() {
+  const ticket = ++modalID,
+    epoch = S.epoch;
   const { rules } = await api("me/alerts"),
     { messages } = await api("me/inbox");
   const items = all().filter((x) => x.available);
+  if (ticket !== modalID || epoch !== S.epoch) return;
   panel(
     "提醒与收件箱",
     '<p>以最新成交价或已收盘事件为准。需要服务端提醒进程在线。</p><div id="rules"></div><h3>新建提醒</h3><label>自选<select id="instrument">' +
@@ -856,7 +876,10 @@ async function reveal() {
   );
 }
 async function notesPanel() {
+  const ticket = ++modalID,
+    epoch = S.epoch;
   const { entries } = await api("me/journal");
+  if (ticket !== modalID || epoch !== S.epoch) return;
   panel(
     "复盘日历",
     '<div class="row"><input id="date" type="date"><input id="word" placeholder="品种或标签"></div><div id="notes"></div>',
@@ -993,7 +1016,7 @@ async function init() {
   if (x) await openSymbol(x);
   else if (mobile() && S.groups.length) main.classList.add("list");
   if (all().length) $("hint").textContent = "从自选中选择品种";
-  setInterval(sync, 3000);
+  setInterval(sync, 2500);
   setInterval(() => guard(update), 5000);
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden)

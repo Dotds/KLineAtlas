@@ -136,6 +136,7 @@ function controls() {
     $("frames"),
     replay
       ? [
+          ["返回", () => openSymbol(S.current)],
           ["截止 " + time(S.blind.cutoff), () => {}, "on"],
           ["推进一根", advanceReplay],
           ["锁定判断", saveNote],
