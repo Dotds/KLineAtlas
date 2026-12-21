@@ -2,7 +2,7 @@
 
 **规划稿 1.0 · 2026-12-21**　当前应用为 [v0.7.0-alpha.1](https://github.com/Dotds/KLineAtlas/tree/2d2254dbb4a1fedf923e21b71972444a8707c09b)。下表全部为待实现需求。版本表示交付次序，未约定发布日期。
 
-[能力盘点](BASELINE.md) · [账户与权限矩阵](ACCESS.md)
+[能力盘点](BASELINE.md) · [账户与权限矩阵](ACCESS.md) · [页面设计](UX.md) · [数据与接口](CONTRACTS.md) · [接手手册](HANDOFF.md) · [机器可读任务清单](backlog.json)
 
 ## 产品方向
 
