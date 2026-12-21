@@ -1,0 +1,21 @@
+# 运行时依赖闭包，Linux 与 macOS、Python 3.11 及以上。
+# 其他平台的条件依赖（Windows 的 tzdata、Python 3.10 以下的 exceptiongroup）不在此列。
+anyio==4.16.0
+authlib==1.9.12
+cffi==2.1.1
+click==8.5.1
+cryptography==51.0.1
+h11==0.16.0
+httpcore2==2.18.1
+httpx2==2.18.1
+idna==3.22
+joserfc==1.8.0
+psycopg==3.3.10
+psycopg-binary==3.3.10
+psycopg-pool==3.3.4
+pycparser==3.12
+python-multipart==0.0.37
+starlette==1.11.2
+truststore==0.10.5
+typing-extensions==4.16.0
+uvicorn==0.58.0

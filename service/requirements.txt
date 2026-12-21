@@ -1,0 +1,7 @@
+# 账户版服务的直接依赖。完整闭包见 requirements.lock，安装时使用锁文件。
+authlib==1.9.12
+httpx2==2.18.1
+psycopg[binary,pool]==3.3.10
+python-multipart==0.0.37
+starlette==1.11.2
+uvicorn==0.58.0
