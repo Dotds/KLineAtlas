@@ -81,6 +81,11 @@ python -m uvicorn atlas_service.main:app --host 127.0.0.1 --port 8080 --no-serve
 | `POST /api/v1/logout` | 退出当前或全部设备 |
 | `DELETE /api/v1/me/sessions/{id}` | 撤销本人某一台设备 |
 | `GET /api/v1/me/preferences`、`PATCH /api/v1/me/preferences` | 涨跌配色偏好 |
+| `GET /api/v1/me/capabilities` | 本人有效行情授权与授权版本 |
+| `GET /api/v1/instruments`、`GET /api/v1/quotes`、`GET /api/v1/bars`、`GET /api/v1/depth` | 品种搜索、报价、历史与盘口；先核对授权再取数 |
+| `GET /api/v1/admin/members`、`PATCH /api/v1/admin/members/{id}`、`PUT /api/v1/admin/members/{id}/grants` | 成员、状态与授权管理 |
+| `POST /api/v1/admin/invitations`、`GET /api/v1/admin/audit` | 邀请与审计 |
+| `POST /api/v1/admin/transfers`、`POST /api/v1/admin/transfers/{id}/accept`、`DELETE /api/v1/admin/transfers/{id}` | 站主交接 |
 
 ## 安全设计
 
@@ -110,5 +115,6 @@ python -m pytest -m "not browser"
 
 - 真实身份提供方的登录尚未验证：需要域名与回调配置。目前只在受控测试环境用标准 OIDC 测试提供方验证了适配器。
 - 只在 Python 3.11 上运行过；仓库推荐 3.12，本服务尚未在该版本上验证。
-- 单进程、单站点，没有后台任务与审计表（属于 v0.9）。授权事务表只增不删，需要定期清理。
+- 行情来源尚未接入：数据接口在没有来源时返回 503，真实来源与许可在 v0.12 处理。站点许可与品种目录由部署期直接写入数据库。
+- 单进程、单站点，没有后台任务。授权事务表只增不删，需要定期清理。
 - 登录限流按来源地址计数。部署在反向代理之后时，所有请求会共用代理地址的额度，需按实际来源调整 `ATLAS_AUTH_RATE_PER_MINUTE`。

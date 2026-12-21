@@ -256,7 +256,7 @@
       "version": "0.9",
       "title": "成员管理与行情授权",
       "file": "releases/v0.9.md",
-      "status": "规划中",
+      "status": "实现中",
       "dependencies": "v0.8",
       "baseline": [
         "B05",
