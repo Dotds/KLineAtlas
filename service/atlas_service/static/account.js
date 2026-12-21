@@ -28,6 +28,8 @@
   }
 
   function leave(message, notify = true) {
+    leaving=true;
+    window.dispatchEvent(new Event('atlas-lock'));
     dropPending();
     blank(message);
     clearLocalState();
@@ -114,6 +116,43 @@
       logout(form.dataset.logout);
     });
   });
+
+  if (csrf) {
+    let last = Date.now(), touched = last, checking = false;
+    const matches = () => document.cookie.split('; ').some(pair =>
+      pair === (secure ? '__Host-atlas_csrf=' : 'atlas_csrf=') + csrf);
+    const lock = () => {
+      if (leaving) return;
+      leave('正在核对身份…', false);
+      location.replace('/login?reason=session_locked');
+    };
+    async function verify() {
+      if (leaving || checking) return;
+      if (!matches() || Date.now()-last >= 1800000) return lock();
+      checking = true;
+      try {
+        const r = await api('GET','/api/v1/me');
+        if (!r.ok || !matches()) return lock();
+        if (!document.hidden && !leaving) document.body.hidden=false;
+      } catch { lock(); } finally { checking = false; }
+    }
+    for (const type of ['pointerdown','keydown','wheel']) addEventListener(type, event => {
+      if (!event.isTrusted || leaving || document.hidden) return;
+      if (Date.now()-last >= 1800000 || !matches()) return lock();
+      last=Date.now();
+      if (last-touched>15000) {
+        touched=last;
+        api('POST','/api/v1/me/touch',{}).catch(lock);
+      }
+    }, {passive:true});
+    document.addEventListener('visibilitychange',()=>{
+      document.body.hidden=true;
+      if (!document.hidden) verify();
+    });
+    window.addEventListener('pagehide',()=>{document.body.hidden=true;});
+    setInterval(()=>{if (!document.hidden) verify();},4000);
+    window.atlasApi=api;
+  }
 
   const toggle = document.getElementById('pref-toggle');
   if (toggle) {

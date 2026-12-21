@@ -1,63 +1,80 @@
-"""行情授权：站点许可、成员授权与有效能力。默认拒绝。"""
-from __future__ import annotations
+"""按每个动作求许可交集。只有品种集合相同的动作可以合并展示。"""
 
-ACTIONS = ("discover", "watch", "quote", "bars", "depth", "derive", "store", "notify", "export")
+from collections import defaultdict
+
+ACTIONS = (
+    "discover",
+    "watch",
+    "quote",
+    "bars",
+    "depth",
+    "derive",
+    "store",
+    "notify",
+    "export",
+)
 
 
-def _valid(row, now) -> bool:
-    return row["valid_from"] <= now and (row["valid_to"] is None or now < row["valid_to"])
+def _valid(row, now):
+    return row["valid_from"] <= now and (
+        row["valid_to"] is None or now < row["valid_to"]
+    )
 
 
-def effective(licenses, grants, now) -> list[dict]:
-    """站点许可与成员授权合并成有效能力。
-
-    允许项相加；拒绝项优先，且只作用于它写明的品种（写明 ALL 才是整个市场）。
-    超出站点许可的动作不算。
-    """
-    site: dict[tuple[str, str], set[str]] = {}
-    for lic in licenses:
-        if _valid(lic, now):
-            site.setdefault((lic["provider"], lic["market"]), set()).update(lic["actions"])
-    entries: dict[tuple[str, str], dict] = {}
-    for grant in grants:
-        if not _valid(grant, now):
+def effective(licenses, grants, now):
+    permitted = {
+        (r["provider"], r["market"], a)
+        for r in licenses
+        if _valid(r, now)
+        for a in r["actions"]
+        if a in ACTIONS and str(r.get("basis_ref", "ok")).strip()
+    }
+    positive, negative = defaultdict(set), defaultdict(set)
+    for rule in grants:
+        if not _valid(rule, now):
             continue
-        key = (grant["provider"], grant["market"])
-        entry = entries.setdefault(key, {"allow": set(), "deny_all": set(), "scope": set(),
-                                         "denied": {}, "all": False})
-        scope, actions = set(grant["instrument_scope"]), set(grant["actions"])
-        if grant["effect"] == "allow":
-            entry["allow"].update(a for a in actions if a in site.get(key, set()))
-            if "ALL" in scope:
-                entry["all"] = True
-            else:
-                entry["scope"].update(scope)
-        elif "ALL" in scope:
-            entry["deny_all"].update(actions)
-        else:
-            for instrument in scope:
-                entry["denied"].setdefault(instrument, set()).update(actions)
-    markets = []
-    for (provider, market), entry in sorted(entries.items()):
-        actions = sorted(entry["allow"] - entry["deny_all"])
-        if not actions:
+        target = positive if rule["effect"] == "allow" else negative
+        for action in rule["actions"]:
+            key = (rule["provider"], rule["market"], action)
+            if key in permitted:
+                target[key].update(rule["instrument_scope"])
+    rows = {}
+    for key, scope in sorted(positive.items()):
+        provider, market, action = key
+        excluded = negative[key]
+        if "ALL" in excluded or not scope:
             continue
-        markets.append({
-            "provider": provider, "market": market, "actions": actions,
-            "instruments": "ALL" if entry["all"] else sorted(entry["scope"]),
-            "denied": [{"instrument": i, "actions": sorted(a)} for i, a in sorted(entry["denied"].items())],
-        })
-    return markets
+        scope = ("ALL",) if "ALL" in scope else tuple(sorted(scope))
+        entry = rows.setdefault(
+            (provider, market, scope),
+            {
+                "provider": provider,
+                "market": market,
+                "actions": [],
+                "instruments": "ALL" if scope == ("ALL",) else list(scope),
+                "denied": defaultdict(list),
+            },
+        )
+        entry["actions"].append(action)
+        for item in excluded:
+            entry["denied"][item].append(action)
+    for entry in rows.values():
+        entry["denied"] = [
+            {"instrument": i, "actions": actions}
+            for i, actions in sorted(entry["denied"].items())
+        ]
+    return list(rows.values())
 
 
-def allows(markets, provider: str, market: str, action: str, instrument: str | None = None) -> bool:
-    for entry in markets:
-        if entry["provider"] != provider or entry["market"] != market or action not in entry["actions"]:
+def allows(markets, provider, market, action, instrument=None):
+    for row in markets:
+        if (provider, market) != (row["provider"], row["market"]) or action not in row[
+            "actions"
+        ]:
             continue
+        scope = row["instruments"]
+        denied = {d["instrument"] for d in row["denied"] if action in d["actions"]}
         if instrument is None:
-            return True
-        if entry["instruments"] != "ALL" and instrument not in entry["instruments"]:
-            continue
-        denied = next((d["actions"] for d in entry["denied"] if d["instrument"] == instrument), ())
-        return action not in denied
+            return scope == "ALL" or bool(set(scope) - denied)
+        return (scope == "ALL" or instrument in scope) and instrument not in denied
     return False

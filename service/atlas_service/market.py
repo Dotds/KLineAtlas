@@ -1,4 +1,5 @@
 """行情接口：先核对本人有效授权，再向行情来源取数。无授权时不连接来源。"""
+
 from __future__ import annotations
 
 from datetime import datetime, timezone
@@ -27,15 +28,19 @@ class UnconfiguredProvider:
 
 async def _markets(request, principal, conn):
     """读取本人有效能力；权限数据读不到时返回错误响应。"""
+    if principal.role not in ("owner", "member", "admin"):
+        return [], None
     try:
         cur = await conn.execute(
-            "SELECT provider, market, actions, valid_from, valid_to FROM atlas.site_licenses WHERE site_id = %s",
-            (principal.site_id,))
+            "SELECT provider, market, actions,basis_ref, valid_from, valid_to FROM atlas.site_licenses WHERE site_id = %s",
+            (principal.site_id,),
+        )
         licenses = await cur.fetchall()
         cur = await conn.execute(
             "SELECT provider, market, instrument_scope, actions, effect, valid_from, valid_to"
             " FROM atlas.grants WHERE site_id = %s AND member_id = %s AND revoked_at IS NULL",
-            (principal.site_id, principal.membership_id))
+            (principal.site_id, principal.membership_id),
+        )
         grants = await cur.fetchall()
     except psycopg.Error:
         return None, api_error(request, 503, "authz_unavailable", "暂时无法核对权限。")
@@ -46,7 +51,13 @@ async def capabilities(request, principal, conn):
     markets, error = await _markets(request, principal, conn)
     if error:
         return error
-    return JSONResponse({"authz_version": principal.authz_version, "role": principal.role, "markets": markets})
+    return JSONResponse(
+        {
+            "authz_version": principal.authz_version,
+            "role": principal.role,
+            "markets": markets,
+        }
+    )
 
 
 async def instruments(request, principal, conn):
@@ -63,16 +74,34 @@ async def instruments(request, principal, conn):
     cur = await conn.execute(
         "SELECT id, provider, market, kind, native_symbol, name, quote_ccy, tick, status FROM atlas.instruments"
         " WHERE status = 'active' AND (upper(native_symbol) LIKE %s OR upper(name) LIKE %s OR upper(id) LIKE %s)"
-        " ORDER BY id", (pattern, pattern, pattern))
+        " ORDER BY id",
+        (pattern, pattern, pattern),
+    )
     # 先按授权过滤，再分页；不返回未授权代码，也不返回匹配数量。
-    visible = [r for r in await cur.fetchall() if allows(markets, r["provider"], r["market"], "discover", r["id"])]
-    page = visible[cursor:cursor + limit]
-    return JSONResponse({
-        "items": [{"id": r["id"], "provider": r["provider"], "market": r["market"], "kind": r["kind"],
-                   "native_symbol": r["native_symbol"], "name": r["name"], "quote_ccy": r["quote_ccy"],
-                   "tick": float(r["tick"])} for r in page],
-        "next_cursor": cursor + limit if len(visible) > cursor + limit else None,
-    })
+    visible = [
+        r
+        for r in await cur.fetchall()
+        if allows(markets, r["provider"], r["market"], "discover", r["id"])
+    ]
+    page = visible[cursor : cursor + limit]
+    return JSONResponse(
+        {
+            "items": [
+                {
+                    "id": r["id"],
+                    "provider": r["provider"],
+                    "market": r["market"],
+                    "kind": r["kind"],
+                    "native_symbol": r["native_symbol"],
+                    "name": r["name"],
+                    "quote_ccy": r["quote_ccy"],
+                    "tick": float(r["tick"]),
+                }
+                for r in page
+            ],
+            "next_cursor": cursor + limit if len(visible) > cursor + limit else None,
+        }
+    )
 
 
 async def _authorize(request, principal, conn, action: str):
@@ -83,12 +112,36 @@ async def _authorize(request, principal, conn, action: str):
     instrument_id = request.query_params.get("instrument_id", "")
     cur = await conn.execute(
         "SELECT id, provider, market FROM atlas.instruments WHERE id = %s AND status = 'active'",
-        (instrument_id,))
+        (instrument_id,),
+    )
     row = await cur.fetchone()
-    if not row or not allows(markets, row["provider"], row["market"], action, row["id"]):
-        return None, api_error(request, 403, "not_authorized", "当前不可用。",
-                               {"authz_version": principal.authz_version})
+    if not row or not allows(
+        markets, row["provider"], row["market"], action, row["id"]
+    ):
+        return None, api_error(
+            request,
+            403,
+            "not_authorized",
+            "当前不可用。",
+            {"authz_version": principal.authz_version},
+        )
     return row, None
+
+
+async def recheck(request, principal, conn, action):
+    from .app import authenticate, AuthFailure
+
+    try:
+        fresh = await authenticate(conn, request)
+    except AuthFailure:
+        return api_error(request, 401, "session_locked", "会话已失效")
+    if (
+        fresh.authz_version != principal.authz_version
+        or fresh.session_id != principal.session_id
+    ):
+        return api_error(request, 403, "changed", "授权已变化")
+    _, error = await _authorize(request, fresh, conn, action)
+    return error
 
 
 async def quotes(request, principal, conn):
@@ -99,6 +152,9 @@ async def quotes(request, principal, conn):
         data = await request.app.state.market.quotes([row["id"]])
     except ProviderUnavailable as failure:
         return api_error(request, 503, "provider_unavailable", str(failure))
+    error = await recheck(request, principal, conn, "quote")
+    if error:
+        return error
     return JSONResponse({"authz_version": principal.authz_version, "quotes": data})
 
 
@@ -111,8 +167,17 @@ async def bars(request, principal, conn):
         data = await request.app.state.market.bars(row["id"], frame)
     except ProviderUnavailable as failure:
         return api_error(request, 503, "provider_unavailable", str(failure))
-    return JSONResponse({"authz_version": principal.authz_version, "instrument_id": row["id"],
-                        "frame": frame, "bars": data})
+    error = await recheck(request, principal, conn, "bars")
+    if error:
+        return error
+    return JSONResponse(
+        {
+            "authz_version": principal.authz_version,
+            "instrument_id": row["id"],
+            "frame": frame,
+            "bars": data,
+        }
+    )
 
 
 async def depth(request, principal, conn):
@@ -123,4 +188,13 @@ async def depth(request, principal, conn):
         data = await request.app.state.market.depth(row["id"])
     except ProviderUnavailable as failure:
         return api_error(request, 503, "provider_unavailable", str(failure))
-    return JSONResponse({"authz_version": principal.authz_version, "instrument_id": row["id"], "depth": data})
+    error = await recheck(request, principal, conn, "depth")
+    if error:
+        return error
+    return JSONResponse(
+        {
+            "authz_version": principal.authz_version,
+            "instrument_id": row["id"],
+            "depth": data,
+        }
+    )

@@ -175,8 +175,8 @@ async def authenticate(conn, request: Request, honor_lock: bool = True) -> Princ
     await set_context(conn, session_token_hash=digest)
     cur = await conn.execute(
         "SELECT id, site_id, user_id, membership_id, csrf_token, browser, last_active_at,"
-        " (expires_at <= now()) AS expired,"
-        " (last_active_at <= now() - make_interval(secs => %(idle)s)) AS idle,"
+        " (expires_at <= clock_timestamp()) AS expired,"
+        " (last_active_at <= clock_timestamp() - make_interval(secs => %(idle)s)) AS idle,"
         " (last_auth_at > now() - make_interval(secs => %(step_up)s)) AS step_up_fresh"
         " FROM atlas.sessions WHERE token_hash = %(digest)s AND revoked_at IS NULL",
         {"idle": config.session_idle_seconds, "step_up": config.step_up_seconds, "digest": digest})
@@ -454,7 +454,7 @@ async def callback(request: Request) -> Response:
         cur = await conn.execute(
             "UPDATE atlas.auth_requests SET consumed_at = now()"
             " WHERE id = %s AND consumed_at IS NULL AND expires_at > now()"
-            " RETURNING invite_id, purpose, nonce, code_verifier, return_to", (state,))
+            " RETURNING invite_id, purpose, nonce, code_verifier, return_to, created_at", (state,))
         auth = await cur.fetchone()
     if not auth:
         return finish(html_error(request, 400, "登录请求无效或已过期，请重新开始。"))
@@ -465,6 +465,9 @@ async def callback(request: Request) -> Response:
     except OidcError:
         return finish(html_error(request, 401, "身份确认失败，请重新登录。"))
 
+    stamp=identity.get("auth_time")
+    if type(stamp) is not int or not int(auth["created_at"].timestamp())-3 <= stamp <= time.time()+30 or time.time()-stamp > config.step_up_seconds:
+        return finish(html_error(request,401,"需要身份提供方确认本次登录时间。"))
     if auth["purpose"] == "step_up":
         token, csrf = new_token(), new_token()
         async with transaction(app.state.pool) as conn:
@@ -480,6 +483,8 @@ async def callback(request: Request) -> Response:
                 (principal.user_id, identity["issuer"], identity["subject"]))
             if not await cur.fetchone():
                 return finish(html_error(request, 403, "再次确认的身份与当前会话不符。"))
+            if principal.role in ("owner","admin","auditor") and not identity.get("mfa"):
+                return finish(html_error(request,403,"管理身份须完成多因素验证。"))
             # 通过后轮换会话令牌与防跨站请求令牌。
             await conn.execute(
                 "UPDATE atlas.sessions SET token_hash = %s, csrf_token = %s, last_auth_at = now(), last_active_at = now()"
@@ -492,14 +497,21 @@ async def callback(request: Request) -> Response:
         return finish(response)
 
     token, csrf = new_token(), new_token()
-    async with transaction(app.state.pool) as conn:
-        cur = await conn.execute(
-            "SELECT outcome FROM atlas.auth_complete_login(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
-            (app.state.site["site_id"], auth["invite_id"], identity["issuer"], identity["subject"],
-             identity["email"], identity["email_verified"], identity["display_name"],
-             browser_category(request.headers.get("user-agent", "")), token_hash(token), csrf,
-             config.session_max_seconds))
-        result = await cur.fetchone()
+    class MissingMFA(Exception):
+        pass
+    try:
+        async with transaction(app.state.pool) as conn:
+            cur = await conn.execute(
+                "SELECT outcome,role FROM atlas.auth_complete_login(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                (app.state.site["site_id"], auth["invite_id"], identity["issuer"], identity["subject"],
+                 identity["email"], identity["email_verified"], identity["display_name"],
+                 browser_category(request.headers.get("user-agent", "")), token_hash(token), csrf,
+                 config.session_max_seconds))
+            result = await cur.fetchone()
+            if result and result["outcome"]=="ok" and result["role"] in ("owner","admin","auditor") and not identity.get("mfa"):
+                raise MissingMFA
+    except MissingMFA:
+        return finish(html_error(request,403,"管理身份须完成多因素验证。"))
     outcome = result["outcome"] if result else "invalid"
     if outcome != "ok":
         message, status = OUTCOMES.get(outcome, ("无法完成登录，请重新开始。", 400))
@@ -529,7 +541,7 @@ async def me(request: Request, principal: Principal, conn) -> Response:
 async def list_sessions(conn, principal: Principal, config: Config) -> list[dict]:
     cur = await conn.execute(
         "SELECT id, browser, created_at, last_active_at, (id = %(current)s) AS current,"
-        " (last_active_at <= now() - make_interval(secs => %(idle)s)) AS locked"
+        " (last_active_at <= clock_timestamp() - make_interval(secs => %(idle)s)) AS locked"
         " FROM atlas.sessions"
         " WHERE site_id = %(site)s AND user_id = %(user)s AND revoked_at IS NULL AND expires_at > now()"
         " ORDER BY (id = %(current)s) DESC, last_active_at DESC",
@@ -742,6 +754,8 @@ def create_app(config: Config, *, oidc: OidcAdapter | None = None, market=None) 
         Route("/api/v1/admin/members", api(management.list_members)),
         Route("/api/v1/admin/members/{member_id}", api(management.set_member_status), methods=["PATCH"]),
         Route("/api/v1/admin/members/{member_id}/grants", api(management.put_grants), methods=["PUT"]),
+        Route("/api/v1/admin/members/{member_id}/policy",api(management.policy)),
+        Route("/api/v1/admin/members/{member_id}/govern",api(management.govern),methods=["PUT"]),
         Route("/api/v1/admin/invitations", api(management.create_invitation), methods=["POST"]),
         Route("/api/v1/admin/transfers", api(management.create_transfer), methods=["POST"]),
         Route("/api/v1/admin/transfers/{transfer_id}/accept", api(management.accept_transfer), methods=["POST"]),
