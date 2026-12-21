@@ -230,6 +230,12 @@ def requires_session(page: bool = False):
                             "/login?reason=" + failure.code + "&return_to=" + quote(request.url.path, safe="/"),
                             status_code=303)
                     return clear_lock_cookie(response, request.app.state.config)
+                binding=request.headers.get("X-CSRF-Token")
+                if request.method=="GET" and binding is not None and not same(binding,principal.csrf_token):
+                    return api_error(request,401,"session_changed","此标签页的身份已变更")
+                if request.method in ("POST","PUT","PATCH","DELETE") and request.url.path.startswith("/api/v1/admin/"):
+                    actor=await (await conn.execute("SELECT atlas.check_member_version(%s) AS ok",(principal.authz_version,))).fetchone()
+                    if not actor["ok"]:return api_error(request,403,"changed","操作人权限已变化")
                 pending=await (await conn.execute("SELECT 1 FROM atlas.private_objects WHERE kind='erase'")).fetchone()
                 if pending and request.url.path!="/api/v1/me/withdraw":
                     if page:
@@ -804,6 +810,8 @@ def create_app(config: Config, *, oidc: OidcAdapter | None = None, market=None) 
         Route("/api/v1/admin/transfers", api(management.create_transfer), methods=["POST"]),
         Route("/api/v1/admin/transfers/{transfer_id}/accept", api(management.accept_transfer), methods=["POST"]),
         Route("/api/v1/admin/transfers/{transfer_id}", api(management.cancel_transfer), methods=["DELETE"]),
+        Route("/api/v1/admin/directory",api(management.directory)),
+        Route("/api/v1/admin/members/{member_id}/revoke",api(management.revoke_devices),methods=["POST"]),
         Route("/api/v1/admin/status",api(management.status)),
         Route("/api/v1/admin/audit", api(management.list_audit)),
         Route("/healthz", health),

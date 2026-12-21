@@ -699,3 +699,78 @@ async def status(request, principal, conn):
             "quality": getattr(request.app.state.market, "report", lambda: [])(),
         }
     )
+
+
+async def revoke_devices(request, principal, conn):
+    error = _guard(request, principal, write=True)
+    if error:
+        return error
+    b = await json_object(request)
+    if (
+        not b
+        or set(b) != {"reason"}
+        or not isinstance(b["reason"], str)
+        or not b["reason"].strip()
+    ):
+        return api_error(request, 422, "invalid_field", "需要说明撤销理由")
+    target, error = await _target(
+        request, principal, conn, request.path_params["member_id"]
+    )
+    if error:
+        return error
+    error = _version(request, target)
+    if error:
+        return error
+    cur = await conn.execute(
+        "SELECT atlas.admin_revoke_sessions(%s,%s) AS count",
+        (principal.site_id, target["id"]),
+    )
+    count = (await cur.fetchone())["count"]
+    if count < 0:
+        return api_error(request, 403, "forbidden", "不能撤销本人的会话")
+    await _audit(
+        conn,
+        request,
+        principal,
+        "member:" + str(target["id"]),
+        "member.revoke",
+        b["reason"],
+        {"sessions": count},
+    )
+    return JSONResponse({"revoked": count})
+
+
+async def directory(request, principal, conn):
+    error = _guard(request, principal, write=False)
+    if error:
+        return error
+    pattern = "%" + request.query_params.get("q", "").upper().strip() + "%"
+    rows = await (
+        await conn.execute(
+            """SELECT id,provider,market,kind,native_symbol,quote_ccy FROM atlas.instruments i
+        WHERE status='active' AND (upper(native_symbol) LIKE %s OR upper(name) LIKE %s) AND EXISTS
+        (SELECT 1 FROM atlas.site_licenses l WHERE l.provider=i.provider AND l.market=i.market AND l.audience='site'
+        AND l.verified_at<=now() AND l.valid_from<=now() AND l.valid_to>now() AND trim(l.basis_ref)<>'')
+        ORDER BY native_symbol LIMIT 30""",
+            (pattern, pattern),
+        )
+    ).fetchall()
+    if principal.role == "admin":
+        limits = await (
+            await conn.execute(
+                "SELECT rules FROM atlas.delegations WHERE member_id=%s",
+                (principal.membership_id,),
+            )
+        ).fetchone()
+        rows = [
+            r
+            for r in rows
+            if limits
+            and any(
+                g["provider"] == r["provider"]
+                and g["market"] == r["market"]
+                and ("ALL" in g["instruments"] or r["id"] in g["instruments"])
+                for g in limits["rules"]
+            )
+        ]
+    return JSONResponse({"items": rows})

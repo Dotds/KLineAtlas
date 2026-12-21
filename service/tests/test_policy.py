@@ -181,3 +181,13 @@ def test_owner_delegation_and_role_reset(org):
         == 200
     )
     assert org.admin.get("/api/v1/me").status_code == 401
+
+
+def test_revoke_device_directory_and_binding(org):
+    from .helpers import csrf_of
+    assert org.alice.get("/api/v1/me",headers={"X-CSRF-Token":csrf_of(org.dave)}).status_code==401
+    assert org.admin.get("/api/v1/admin/directory").json()["items"]==[]
+    assert len(org.owner.get("/api/v1/admin/directory").json()["items"])==3
+    assert write(org.admin,"POST",f"/api/v1/admin/members/{org.alice_id}/revoke",{"reason":"test"},
+        version_of(org.service,org.alice_id)).json()["revoked"]==1
+    assert org.alice.get("/api/v1/me").status_code==401

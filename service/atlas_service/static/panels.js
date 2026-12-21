@@ -298,6 +298,19 @@ async function adminPanel() {
         }),
       );
     }
+    if (m.role !== "owner")
+      row.append(
+        btn("撤销会话", () => {
+          const reason = prompt("退出该成员所有设备的理由");
+          if (reason)
+            return action(
+              path + "/revoke",
+              { reason },
+              "POST",
+              rev(m.authz_version),
+            );
+        }),
+      );
     $("members").append(row);
   });
   if (!audit)
@@ -396,6 +409,40 @@ async function editPolicy(m, delegating) {
       ],
     ],
   );
+  $("rules").insertAdjacentHTML(
+    "afterend",
+    '<div class="row"><input id="lookup" placeholder="按名称或代码查找许可目录"><button id="lookupGo">查目录</button></div><div id="matches"></div>',
+  );
+  click("lookupGo", async () => {
+    const id = modalID;
+    const match = await api(
+      "admin/directory?" + query({ q: $("lookup").value }),
+    );
+    if (id !== modalID) return;
+    const list = $("matches");
+    list.replaceChildren();
+    if (!match.items.length) list.textContent = "无可分配的匹配品种";
+    for (const item of match.items)
+      list.append(
+        btn(
+          item.native_symbol + " · " + item.provider + " / " + item.market,
+          () => {
+            const scope = $("scope");
+            if (
+              $("provider").value !== item.provider ||
+              $("market").value !== item.market ||
+              scope.value === "ALL"
+            )
+              scope.value = "";
+            $("provider").value = item.provider;
+            $("market").value = item.market;
+            scope.value = [
+              ...new Set([...scope.value.split(",").filter(Boolean), item.id]),
+            ].join(",");
+          },
+        ),
+      );
+  });
   click("newRule", () => {
     const actions = pick("act");
     if (!actions.length || !$("scope").value.trim())

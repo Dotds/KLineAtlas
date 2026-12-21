@@ -43,6 +43,8 @@ async def _markets(request, principal, conn):
         )
         grants = await cur.fetchall()
     except psycopg.Error:
+        if request is None:
+            raise
         return None, api_error(request, 503, "authz_unavailable", "暂时无法核对权限。")
     return effective(licenses, grants, datetime.now(timezone.utc)), None
 
