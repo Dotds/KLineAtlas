@@ -3,9 +3,10 @@
   'use strict';
   const meta = document.querySelector('meta[name="csrf-token"]');
   const csrf = meta ? meta.content : '';
+  const secure = location.protocol === 'https:' ? '; Secure' : '';
+  const lockName = location.protocol === 'https:' ? '__Host-atlas_lock' : 'atlas_lock';
   let generation = 0;
   let leaving = false;
-  let lastScope = 'current';
   const pending = new Set();
   const channel = 'BroadcastChannel' in self ? new BroadcastChannel('atlas-account') : null;
 
@@ -34,32 +35,21 @@
     if (notify && channel) channel.postMessage({type: 'logout'});
   }
 
-  // 退出没有完成时保持遮挡：只留重试入口，不回到会显示上一位使用者内容的页面。
-  function showRetry(message, reauthUrl) {
-    const main = document.createElement('main');
-    const note = document.createElement('p');
-    note.textContent = message;
-    const retry = document.createElement('button');
-    retry.type = 'button';
-    retry.textContent = '重试退出';
-    retry.addEventListener('click', () => logout(lastScope));
-    main.append(note, retry);
-    if (reauthUrl) {
-      const link = document.createElement('a');
-      link.href = reauthUrl;
-      link.textContent = '再次确认身份';
-      main.append(link);
-    }
-    document.title = '退出尚未完成 · 烛图';
-    document.body.replaceChildren(main);
+  // 退出意图先写进 Cookie。即使请求失败（离线、被拒），下次能连上服务器时
+  // 服务器也会直接撤销会话：刷新、开新标签页都看不到上一位使用者的内容。
+  function markLogout() {
+    document.cookie = lockName + '=1; path=/; SameSite=Lax' + secure;
+  }
+
+  function clearLogout() {
+    document.cookie = lockName + '=; path=/; max-age=0; SameSite=Lax' + secure;
   }
 
   async function logout(scope) {
-    lastScope = scope;
     leaving = true;
     leave('正在退出…');
-    let confirmed = false;
-    let reauth = null;
+    markLogout();
+    let target = '/login?logged_out=1';
     try {
       const response = await fetch('/api/v1/logout', {
         method: 'POST',
@@ -69,21 +59,17 @@
         body: JSON.stringify({scope}),
       });
       if (response.status === 204) {
-        confirmed = true;
+        clearLogout();
       } else if (response.status === 401) {
         const data = await response.json().catch(() => ({}));
         if (data.code === 'step_up_required') {
-          reauth = (data.details && data.details.reauth_url) || '/auth/step-up?return_to=/sessions';
+          target = '/login?logged_out=1&all=1';
         } else {
-          confirmed = true; // 会话已失效，等同于已退出
+          clearLogout();
         }
       }
-    } catch (error) { /* 离线：保持遮挡，等联网后重试 */ }
-    if (confirmed) {
-      location.replace('/login?logged_out=1');
-      return;
-    }
-    showRetry(reauth ? '退出全部设备需要再次确认身份。' : '退出尚未完成：服务器没有确认。请联网后重试。', reauth);
+    } catch (error) { /* 离线：保留标记，联网后由服务器撤销 */ }
+    location.replace(target);
   }
 
   async function api(method, url, body, extra) {
@@ -112,8 +98,8 @@
           location.assign(data.details.reauth_url);
           throw new DOMException('step-up required', 'AbortError');
         }
-        leave('会话已失效，正在返回登录页…');
-        location.replace('/login?reason=session_locked');
+        leave('正在返回登录页…');
+        location.replace(data.code === 'logged_out' ? '/login?logged_out=1' : '/login?reason=session_locked');
         throw new DOMException('unauthenticated', 'AbortError');
       }
       return response;
@@ -162,16 +148,6 @@
         location.replace('/login?logged_out=1');
       }
     });
-  }
-
-  // 遮挡页稍后重新核对一次：发起退出的标签页可能刚完成，会话已失效就回到登录页。
-  if (document.querySelector('[data-logout-pending]')) {
-    setTimeout(async () => {
-      try {
-        const response = await fetch('/api/v1/me', {credentials: 'same-origin', cache: 'no-store'});
-        if (response.status === 401) location.replace('/login?logged_out=1');
-      } catch (error) { /* 离线时保持遮挡 */ }
-    }, 1200);
   }
 
   // 浏览器后退恢复的旧页面不直接显示，重新核对身份。

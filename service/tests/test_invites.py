@@ -138,12 +138,48 @@ def test_invite_token_leaves_the_address(service, stub):
     page = client.get(first.headers["location"])
     assert page.status_code == 200 and token not in page.text and ALICE not in page.text
     assert str(page.url) == service.base_url + "/auth/start"
-    begun = client.post("/auth/begin", data={}, follow_redirects=False)
+    begun = client.post("/auth/begin", data={"from_join": "1"}, follow_redirects=False)
     assert begun.status_code == 303
     assert any(c.startswith("atlas_invite=") and "Max-Age=0" in c
                for c in begun.headers.get_list("set-cookie"))
     assert complete_flow(client, begun).status_code == 200
     assert login(service.client(), stub, "alice").status_code == 200
+
+
+def test_stale_invite_cookie_does_not_hijack_login(service, stub):
+    """打开过邀请链接但没走完：同一台电脑上的成员正常登录不受影响。"""
+    client = service.client()
+    assert login(client, stub, "bob", invite=service.invite(BOB)).status_code == 200
+    token = service.invite(ALICE)
+    assert client.get("/auth/start", params={"invite": token}).status_code == 200
+    assert client.cookies.get("atlas_invite") == token
+    # 没有确认页的 from_join 标记：按登录处理，不消费遗留的邀请 Cookie。
+    select_identity(client, stub, "bob")
+    response = client.post("/auth/begin", data={})
+    assert response.status_code == 200 and response.url.path == "/"
+    assert client.cookies.get("atlas_invite") is None
+
+
+def test_login_page_clears_the_invite_cookie(service, stub):
+    client = service.client()
+    token = service.invite(ALICE)
+    assert client.get("/auth/start", params={"invite": token}).status_code == 200
+    assert client.cookies.get("atlas_invite") == token
+    assert client.get("/login").status_code == 200
+    assert client.cookies.get("atlas_invite") is None
+
+
+def test_failed_join_clears_the_invite_cookie(service, stub):
+    token = service.invite(ALICE)
+    client = service.client()
+    select_identity(client, stub, "alice")
+    assert client.get("/auth/start", params={"invite": token}).status_code == 200
+    assert client.cookies.get("atlas_invite") == token
+    service.execute("UPDATE atlas.invitations SET created_at = now() - interval '2 hours',"
+                    " expires_at = now() - interval '1 second'")
+    failed = client.post("/auth/begin", data={"from_join": "1"}, follow_redirects=False)
+    assert failed.status_code == 410
+    assert client.cookies.get("atlas_invite") is None
 
 
 def test_unknown_invite_is_not_accepted(service, stub):

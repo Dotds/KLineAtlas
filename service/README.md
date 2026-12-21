@@ -62,7 +62,7 @@ python -m atlas_service.cli migrate
 python -m atlas_service.cli init-site --name 烛图
 python -m atlas_service.cli bootstrap-owner --email you@example.com
 python -m atlas_service.cli invite --email friend@example.com
-python -m uvicorn atlas_service.main:app --host 127.0.0.1 --port 8080 --no-server-header
+python -m uvicorn atlas_service.main:app --host 127.0.0.1 --port 8080 --no-server-header --no-access-log
 ```
 
 `bootstrap-owner` 与 `invite` 会打印一次性邀请链接。服务本身不终止 TLS，生产环境需放在同源 HTTPS 反向代理之后，并保持 `ATLAS_ORIGIN` 与对外地址一致。
@@ -71,8 +71,9 @@ python -m uvicorn atlas_service.main:app --host 127.0.0.1 --port 8080 --no-serve
 
 | 方法与路径 | 用途 |
 |---|---|
-| `GET /auth/start?invite=` | 加入站点前的核对页 |
-| `POST /auth/begin` | 发起授权码流程 |
+| `GET /login` | 登录页 |
+| `GET /auth/start?invite=` | 加入站点前的核对页；先跳到不带查询串的地址，令牌换成短时 Cookie |
+| `POST /auth/begin` | 发起授权码流程；只有确认页表单（`from_join`）或显式令牌才按加入处理 |
 | `GET /auth/callback` | 身份提供方回调 |
 | `GET /auth/step-up` | 再次确认身份 |
 | `GET /api/v1/me`、`GET /api/v1/me/sessions` | 本人身份与设备 |
@@ -89,7 +90,8 @@ python -m uvicorn atlas_service.main:app --host 127.0.0.1 --port 8080 --no-serve
 - 会话只保存令牌摘要；Cookie 为 HttpOnly、SameSite=Lax，HTTPS 下使用 `__Host-` 前缀。
 - 状态变更要求同源 `Origin` 与会话绑定的防跨站请求令牌。
 - 授权码流程使用 PKCE、state 与 nonce；state 只能消费一次并与浏览器绑定。
-- 日志只记录方法、路径、状态与追踪号，不记录查询串、请求体、令牌或会话引用。
+- 退出请求失败（离线或被拒）时，退出标记 Cookie 留在浏览器；服务器下次收到带标记的请求即撤销会话，刷新或新标签页都看不到上一位使用者。标记不携带权限，被伪造的后果只是会话结束。
+- 部署入口关闭 uvicorn 的原始访问日志（它会记录完整地址），改由应用输出方法、脱敏后的路由形状、状态与追踪号，不记录查询串、请求体、令牌或会话引用。反向代理默认记录完整地址，需自行配置。
 
 ## 测试
 

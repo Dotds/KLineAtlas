@@ -109,8 +109,10 @@ def login(client: httpx.Client, stub, identity: str, invite: str | None = None,
     select_identity(client, stub, identity)
     page = client.get("/auth/start", params={"invite": invite}) if invite else client.get("/login")
     assert page.status_code == 200, page.text
-    # 邀请令牌在确认页已经换成短时 Cookie，表单里不再重复携带。
-    data = {"return_to": return_to} if return_to else {}
+    # 邀请令牌在确认页已经换成短时 Cookie；确认页的表单用 from_join 标明这是加入流程。
+    data = {"from_join": "1"} if invite else {}
+    if return_to:
+        data["return_to"] = return_to
     return client.post("/auth/begin", data=data)
 
 

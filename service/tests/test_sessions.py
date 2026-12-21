@@ -145,7 +145,9 @@ def test_step_up_requires_the_same_identity(service, stub):
     assert client.cookies.get("atlas_session") != old_token
     stale = service.client()
     stale.cookies.set("atlas_session", old_token, domain="localhost.local")
-    assert stale.get("/api/v1/me").status_code == 401
+    refused = stale.get("/api/v1/me")
+    assert f"atlas_session={old_token}" in refused.request.headers.get("cookie", "")
+    assert refused.status_code == 401
     assert client.post("/api/v1/logout", json={"scope": "all"},
                        headers={"X-CSRF-Token": csrf_of(client)}).status_code == 204
 
@@ -158,15 +160,33 @@ def test_logout_rejects_unknown_fields(service, stub):
     assert client.get("/api/v1/me").status_code == 200
 
 
-def test_pending_logout_page_hides_the_previous_member(service, stub):
+def test_lock_marker_completes_the_logout_on_the_next_request(service, stub):
+    """退出失败后留下的标记：下次请求由服务器直接撤销会话，刷新或新标签页都看不到内容。"""
     client = join(service, stub, "alice", ALICE)
-    pending = client.get("/login", params={"logged_out": "1"})
-    assert pending.status_code == 409
-    assert "退出尚未完成" in pending.text and "林安" not in pending.text and ALICE not in pending.text
-    assert 'name="scope" value="current"' in pending.text
-    retried = client.post("/api/v1/logout", data={"scope": "current", "csrf_token": csrf_of(client)})
-    assert retried.status_code == 200 and retried.url.path == "/login" and "已退出" in retried.text
+    client.cookies.set("atlas_lock", "1", domain="localhost.local")
+    api = client.get("/api/v1/me")
+    assert "atlas_lock=1" in api.request.headers.get("cookie", "")
+    assert api.status_code == 401 and api.json()["code"] == "logged_out"
+    assert any(c.startswith("atlas_lock=") and "Max-Age=0" in c
+               for c in api.headers.get_list("set-cookie"))
     assert service.scalar("SELECT count(*) FROM atlas.sessions WHERE revoked_at IS NULL") == 0
+
+    other = join(service, stub, "bob", BOB)
+    other.cookies.set("atlas_lock", "1", domain="localhost.local")
+    page = other.get("/", follow_redirects=False)
+    assert page.status_code == 303
+    assert page.headers["location"] == "/login?reason=logged_out&return_to=/"
+    landing = other.get(page.headers["location"])
+    assert "已退出" in landing.text and "顾宁" not in landing.text
+
+
+def test_lock_marker_only_affects_the_browser_it_is_in(service, stub):
+    alice = join(service, stub, "alice", ALICE)
+    bob = join(service, stub, "bob", BOB)
+    alice.cookies.set("atlas_lock", "1", domain="localhost.local")
+    assert alice.get("/api/v1/me").status_code == 401
+    assert bob.get("/api/v1/me").status_code == 200
+    assert service.scalar("SELECT count(*) FROM atlas.sessions WHERE revoked_at IS NULL") == 1
 
 
 def test_logout_all_only_affects_own_sessions(service, stub):

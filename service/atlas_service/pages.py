@@ -56,6 +56,7 @@ def join_page(site_name: str, masked_email: str, return_to: str) -> str:
         '<div class="card">'
         f"<p>受邀地址：<b>{escape(masked_email)}</b></p>"
         '<form method="post" action="/auth/begin">'
+        '<input type="hidden" name="from_join" value="1">'
         f'<input type="hidden" name="return_to" value="{escape(return_to)}">'
         '<button type="submit">以该身份继续</button></form></div>'
     )
@@ -80,27 +81,6 @@ def error_page(site_name: str, message: str) -> str:
         f'<div class="card"><p>{escape(message)}</p><p><a href="/login">返回登录</a></p></div>'
     )
     return _layout("无法继续", body)
-
-
-def logout_pending_page(site_name: str, *, csrf: str, step_up_fresh: bool) -> str:
-    """退出没有完成时的遮挡页。不展示上一位使用者的任何内容。"""
-    token = f'<input type="hidden" name="csrf_token" value="{escape(csrf)}">'
-    everything = ""
-    if step_up_fresh:
-        everything = (
-            '<form method="post" action="/api/v1/logout">' + token +
-            '<input type="hidden" name="scope" value="all">'
-            '<button type="submit" class="secondary">退出全部设备</button></form>')
-    body = (
-        f"<h1>退出尚未完成 · {escape(site_name)}</h1>"
-        '<div class="card" data-logout-pending="1"><p>服务器没有确认上一次退出，这台设备仍保留上一位使用者的登录。'
-        '在完成退出之前，不展示任何个人内容。</p>'
-        '<form method="post" action="/api/v1/logout">' + token +
-        '<input type="hidden" name="scope" value="current">'
-        '<button type="submit">重试退出本设备</button></form>'
-        + everything +
-        '<p><a href="/auth/step-up?return_to=/login%3Flogged_out%3D1">再次确认身份后退出全部设备</a></p></div>')
-    return _layout("退出尚未完成", body, csrf)
 
 
 def home_page(site_name: str, *, display_name: str, masked_email: str, role: str,

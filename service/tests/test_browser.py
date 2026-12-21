@@ -89,8 +89,8 @@ async def test_switching_member_leaves_no_trace(service, stub):
 
 @pytest.mark.browser
 @pytest.mark.anyio
-async def test_failed_logout_keeps_the_screen_blank(service, stub):
-    """退出请求失败时保持遮挡：下一位使用者看不到上一位的首页，重试成功后才回到登录页。"""
+async def test_failed_logout_stays_locked_across_navigation(service, stub):
+    """退出请求失败后锁屏跨导航存活：刷新看不到上一位使用者，联网后由服务器撤销会话。"""
     async with playwright_api.async_playwright() as playwright:
         browser = await playwright.chromium.launch(args=["--no-sandbox"])
         context = await browser.new_context()
@@ -98,24 +98,23 @@ async def test_failed_logout_keeps_the_screen_blank(service, stub):
             page = await sign_in(context, service, stub, "alice", invite=service.invite(ALICE))
             assert "林安" in (await page.content())
 
+            # 模拟退出请求因离线没有送达：标记已写入，服务器会话仍然有效。
+            await page.evaluate("document.cookie = 'atlas_lock=1; path=/'")
+            assert service.scalar("SELECT count(*) FROM atlas.sessions WHERE revoked_at IS NULL") == 1
+            await page.reload()
+            await page.wait_for_url(lambda url: url.startswith(service.base_url + "/login"))
+            assert "已退出" in (await page.content()) and "林安" not in (await page.content())
+            assert service.scalar("SELECT count(*) FROM atlas.sessions WHERE revoked_at IS NULL") == 0
+
+            # 真实点击：退出请求被中断时标记仍然生效，下一次导航由服务器撤销会话。
+            second = await sign_in(context, service, stub, "alice")
+
             async def offline(route):
                 await route.abort()
-            await page.route("**/api/v1/logout", offline)
-            await page.click('form[data-logout="current"] button')
-            await playwright_api.expect(page.locator("main")).to_contain_text("退出尚未完成")
-            assert "林安" not in (await page.content())
-            assert page.url == service.base_url + "/"
-            assert service.scalar("SELECT count(*) FROM atlas.sessions WHERE revoked_at IS NULL") == 1
-
-            # 直接打开登录页也不会显示上一位使用者的首页。
-            await page.goto(service.base_url + "/login?logged_out=1")
-            assert "退出尚未完成" in (await page.content()) and "林安" not in (await page.content())
-
-            await page.goto(service.base_url + "/")
-            await page.unroute("**/api/v1/logout")
-            await page.click('form[data-logout="current"] button')
-            await page.wait_for_url(lambda url: url == service.base_url + "/login?logged_out=1")
-            assert "已退出" in (await page.content())
+            await second.route("**/api/v1/logout", offline)
+            await second.click('form[data-logout="current"] button')
+            await second.wait_for_url(lambda url: url == service.base_url + "/login?logged_out=1")
+            assert "已退出" in (await second.content()) and "林安" not in (await second.content())
             assert service.scalar("SELECT count(*) FROM atlas.sessions WHERE revoked_at IS NULL") == 0
         finally:
             await browser.close()
@@ -123,23 +122,22 @@ async def test_failed_logout_keeps_the_screen_blank(service, stub):
 
 @pytest.mark.browser
 @pytest.mark.anyio
-async def test_logout_all_without_step_up_stays_blank(service, stub):
-    """未再次认证就退出全部设备：保持遮挡并给出再次确认入口，不跳回首页。"""
+async def test_logout_all_without_step_up_logs_out_this_device(service, stub):
+    """未再次认证就退出全部设备：先退出本设备并说明，不跳回首页，也不展示上一位使用者。"""
     async with playwright_api.async_playwright() as playwright:
         browser = await playwright.chromium.launch(args=["--no-sandbox"])
         try:
-            page = await sign_in(await browser.new_context(), service, stub, "alice",
-                                  invite=service.invite(ALICE))
+            context = await browser.new_context()
+            page = await sign_in(context, service, stub, "alice", invite=service.invite(ALICE))
+            await sign_in(await browser.new_context(), service, stub, "alice")
             service.execute("UPDATE atlas.sessions SET last_auth_at = now() - interval '10 minutes'")
             await page.click('form[data-logout="all"] button')
-            await playwright_api.expect(page.locator("main")).to_contain_text("再次确认身份")
-            assert "林安" not in (await page.content())
-            assert page.url == service.base_url + "/"
+            await page.wait_for_url(lambda url: url == service.base_url + "/login?logged_out=1&all=1")
+            assert "已退出本设备" in (await page.content()) and "林安" not in (await page.content())
             assert service.scalar("SELECT count(*) FROM atlas.sessions WHERE revoked_at IS NULL") == 1
 
-            await page.click("main a")
-            await page.click("button[type=submit]")
-            await page.wait_for_url(lambda url: url == service.base_url + "/sessions")
+            # 重新登录后再次认证未过期，退出全部设备。
+            await sign_in(context, service, stub, "alice")
             await page.goto(service.base_url + "/")
             await page.click('form[data-logout="all"] button')
             await page.wait_for_url(lambda url: url == service.base_url + "/login?logged_out=1")

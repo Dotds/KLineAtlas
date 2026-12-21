@@ -105,7 +105,7 @@ Python 3.12 运行 7 项离线测试通过，包含 9 种周期的两类响应�
 
 [服务说明](service/README.md) · [数据模型与行级安全](service/atlas_service/migrations/001_accounts.sql) · [登录流程与接口](service/atlas_service/app.py) · [测试](service/tests) · [版本记录](CHANGELOG.md)
 
-新增独立的账户版服务 `service/`，个人版静态站与发布包不变。实现 v0.8 的六条需求：受邀加入、识别同一人、控制会话、撤销设备、安全换人、登录回跳。61 项自动化用例在真实 PostgreSQL、真实 HTTP 与 Chromium 上通过。
+新增独立的账户版服务 `service/`，个人版静态站与发布包不变。实现 v0.8 的六条需求：受邀加入、识别同一人、控制会话、撤销设备、安全换人、登录回跳。66 项自动化用例在真实 PostgreSQL、真实 HTTP 与 Chromium 上通过。
 
 - 应用角色不拥有表，也没有绕过行级安全的权限；私人表按站点与本人隔离。
 - 登录使用 OpenID Connect 授权码流程与 PKCE，会话只保存令牌摘要。

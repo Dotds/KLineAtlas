@@ -78,6 +78,10 @@ class Config:
         return "__Secure-atlas_invite" if self.secure_cookies else "atlas_invite"
 
     @property
+    def lock_cookie(self) -> str:
+        return "__Host-atlas_lock" if self.secure_cookies else "atlas_lock"
+
+    @property
     def redirect_uri(self) -> str:
         return self.origin + "/auth/callback"
 

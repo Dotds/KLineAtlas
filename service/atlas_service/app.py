@@ -64,6 +64,7 @@ FAILURES = {
     "session_expired": "会话已到时限，请重新登录。",
     "session_locked": "会话已锁定，请重新确认身份。",
     "membership_inactive": "账号已暂停使用。",
+    "logged_out": "已退出。",
 }
 
 
@@ -172,7 +173,7 @@ def html_error(request: Request, status: int, message: str) -> HTMLResponse:
     return HTMLResponse(pages.error_page(request.app.state.site["name"], message), status_code=status)
 
 
-async def authenticate(conn, request: Request) -> Principal:
+async def authenticate(conn, request: Request, honor_lock: bool = True) -> Principal:
     """先用令牌摘要找到会话，再切到本人上下文读取成员与身份。"""
     app = request.app
     config: Config = app.state.config
@@ -205,6 +206,12 @@ async def authenticate(conn, request: Request) -> Principal:
     member = await cur.fetchone()
     if not member or member["status"] != "active":
         raise AuthFailure("membership_inactive")
+    if honor_lock and request.cookies.get(config.lock_cookie):
+        # 成员已请求退出但没有完成（离线或被拒）：下次能连上服务器时直接撤销会话，
+        # 不再展示任何内容。标记本身不携带权限，被伪造的后果只是会话结束。
+        await conn.execute("UPDATE atlas.sessions SET revoked_at = now() WHERE id = %s AND revoked_at IS NULL",
+                           (row["id"],))
+        raise AuthFailure("logged_out")
     return Principal(
         session_id=str(row["id"]), site_id=str(row["site_id"]), user_id=str(row["user_id"]),
         role=member["role"], authz_version=member["authz_version"], csrf_token=row["csrf_token"],
@@ -222,10 +229,12 @@ def requires_session(page: bool = False):
                     principal = await authenticate(conn, request)
                 except AuthFailure as failure:
                     if not page:
-                        return api_error(request, 401, failure.code, FAILURES[failure.code])
-                    return RedirectResponse(
-                        "/login?reason=" + failure.code + "&return_to=" + quote(request.url.path, safe="/"),
-                        status_code=303)
+                        response = api_error(request, 401, failure.code, FAILURES[failure.code])
+                    else:
+                        response = RedirectResponse(
+                            "/login?reason=" + failure.code + "&return_to=" + quote(request.url.path, safe="/"),
+                            status_code=303)
+                    return clear_lock_cookie(response, request.app.state.config)
                 return await handler(request, principal, conn)
         return wrapper
     return decorate
@@ -237,7 +246,8 @@ def optional_session(handler):
     async def wrapper(request: Request):
         async with transaction(request.app.state.pool) as conn:
             try:
-                principal = await authenticate(conn, request)
+                # 退出接口本身就是完成退出，不受退出标记影响。
+                principal = await authenticate(conn, request, honor_lock=False)
             except AuthFailure:
                 principal = None
             return await handler(request, principal, conn)
@@ -278,6 +288,19 @@ def clear_session_cookies(response: Response, config: Config) -> Response:
     response.delete_cookie(config.session_cookie, path="/", secure=config.secure_cookies,
                            httponly=True, samesite="lax")
     response.delete_cookie(config.csrf_cookie, path="/", secure=config.secure_cookies, samesite="lax")
+    clear_lock_cookie(response, config)
+    clear_invite_cookie(response, config)
+    return response
+
+
+def clear_lock_cookie(response: Response, config: Config) -> Response:
+    response.delete_cookie(config.lock_cookie, path="/", secure=config.secure_cookies, samesite="lax")
+    return response
+
+
+def clear_invite_cookie(response: Response, config: Config) -> Response:
+    response.delete_cookie(config.invite_cookie, path="/auth", secure=config.secure_cookies,
+                           httponly=True, samesite="lax")
     return response
 
 
@@ -306,26 +329,29 @@ async def sessions_page(request: Request, principal: Principal, conn) -> Respons
 async def login_page(request: Request) -> Response:
     config: Config = request.app.state.config
     return_to = safe_return_to(request.query_params.get("return_to"), ALLOWED_RETURN_PATHS)
-    logged_out = request.query_params.get("logged_out") == "1"
+    logged_out = (request.query_params.get("logged_out") == "1"
+                  or request.query_params.get("reason") == "logged_out")
     async with transaction(request.app.state.pool) as conn:
         try:
-            principal = await authenticate(conn, request)
-        except AuthFailure:
-            pass
+            await authenticate(conn, request)
+        except AuthFailure as failure:
+            if failure.code == "logged_out":
+                logged_out = True
         else:
-            if not logged_out:
-                return RedirectResponse(return_to, status_code=303)
-            # 退出没有完成：留在遮挡页，不展示上一位使用者的任何内容，也不跳回其首页。
-            html = pages.logout_pending_page(request.app.state.site["name"], csrf=principal.csrf_token,
-                                             step_up_fresh=principal.step_up_fresh)
-            return HTMLResponse(html, status_code=409)
+            return clear_invite_cookie(RedirectResponse(return_to, status_code=303), config)
     reason = request.query_params.get("reason", "")
     message = {"session_locked": "会话已锁定，请重新确认身份。",
                "session_expired": "会话已到时限，请重新登录。",
                "membership_inactive": "账号已暂停使用。"}.get(reason)
     if logged_out:
         message = "已退出。请确认要登录的身份。"
-    return HTMLResponse(pages.login_page(request.app.state.site["name"], message, return_to))
+        if request.query_params.get("all") == "1":
+            message = "已退出本设备。退出全部设备需要登录后再次确认身份。"
+    response = HTMLResponse(pages.login_page(request.app.state.site["name"], message, return_to))
+    clear_invite_cookie(response, config)
+    if logged_out:
+        clear_lock_cookie(response, config)
+    return response
 
 
 def _invite_error(request: Request, state: str) -> HTMLResponse:
@@ -375,6 +401,11 @@ async def step_up_page(request: Request) -> Response:
 # ---------- 登录流程 ----------
 
 async def begin(request: Request) -> Response:
+    """发起授权请求。无论成功与否都清除邀请 Cookie，避免它影响下一个人的登录。"""
+    return clear_invite_cookie(await _begin(request), request.app.state.config)
+
+
+async def _begin(request: Request) -> Response:
     app = request.app
     config: Config = app.state.config
     if not csrf_ok(request):
@@ -383,7 +414,10 @@ async def begin(request: Request) -> Response:
         return HTMLResponse(pages.error_page(app.state.site["name"], "登录尝试过于频繁，请稍后再试。"),
                             status_code=429, headers={"Retry-After": "60"})
     form = await request.form()
-    invite_token = (form.get("invite") or "").strip() or request.cookies.get(config.invite_cookie, "")
+    # 只有确认页的表单（from_join）或显式传入的令牌才按加入流程处理；
+    # 普通登录不消费遗留的邀请 Cookie。
+    explicit = form.get("from_join") == "1" or bool((form.get("invite") or "").strip())
+    invite_token = ((form.get("invite") or "").strip() or request.cookies.get(config.invite_cookie, "")) if explicit else ""
     return_to = safe_return_to(form.get("return_to"), ALLOWED_RETURN_PATHS)
     purpose = "join" if invite_token else "login"
     if form.get("step_up") == "1":
@@ -417,8 +451,6 @@ async def begin(request: Request) -> Response:
     response = RedirectResponse(url, status_code=303)
     response.set_cookie(config.txn_cookie, state, max_age=config.auth_request_seconds, httponly=True,
                         secure=config.secure_cookies, samesite="lax", path="/auth")
-    response.delete_cookie(config.invite_cookie, path="/auth", secure=config.secure_cookies,
-                           httponly=True, samesite="lax")
     return response
 
 
@@ -458,7 +490,9 @@ async def callback(request: Request) -> Response:
         async with transaction(app.state.pool) as conn:
             try:
                 principal = await authenticate(conn, request)
-            except AuthFailure:
+            except AuthFailure as failure:
+                if failure.code == "logged_out":
+                    return finish(RedirectResponse("/login?logged_out=1", status_code=303))
                 return finish(html_error(request, 401, "会话已失效，请重新登录。"))
             # 再次认证必须是当前会话本人的同一身份。
             cur = await conn.execute(

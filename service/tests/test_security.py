@@ -142,7 +142,12 @@ def test_https_logout_removes_browser_cookies(database, stub, tmp_path):
         done = client.post("/api/v1/logout", json={"scope": "current"},
                             headers={"X-CSRF-Token": client.cookies.get("__Host-atlas_csrf")})
         assert done.status_code == 204
-        for name in ("__Host-atlas_session", "__Host-atlas_csrf", "__Secure-atlas_txn", "__Secure-atlas_invite"):
+        # httpx 的 Cookie 容器不实现 __Host- 前缀规则，必须核对原始的删除指令。
+        deletions = {header.partition("=")[0]: header for header in done.headers.get_list("set-cookie")}
+        for name, path in (("__Host-atlas_session", "Path=/"), ("__Host-atlas_csrf", "Path=/"),
+                           ("__Host-atlas_lock", "Path=/"), ("__Secure-atlas_invite", "Path=/auth")):
+            header = deletions.get(name, "")
+            assert "Max-Age=0" in header and "Secure" in header and path in header, (name, header)
             assert client.cookies.get(name) is None, name
         assert service.scalar("SELECT count(*) FROM atlas.sessions WHERE revoked_at IS NULL") == 0
         assert client.get("/api/v1/me").status_code == 401
@@ -167,6 +172,17 @@ def test_begin_requires_same_origin(service, stub):
     response = service.client().post("/auth/begin", data={}, follow_redirects=False,
                                      headers={"origin": "https://evil.example"})
     assert response.status_code == 403
+
+
+def test_entry_point_disables_the_raw_access_log():
+    from atlas_service.runtime import configure_logging
+
+    access = logging.getLogger("uvicorn.access")
+    access.disabled = False
+    service = logging.getLogger("atlas.service")
+    service.handlers.clear()
+    configure_logging()
+    assert access.disabled is True and service.handlers and service.level == logging.INFO
 
 
 def test_config_boundaries():
