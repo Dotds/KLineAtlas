@@ -4,6 +4,12 @@
 
 [直接下载单文件 HTML](https://github.com/Dotds/KLineAtlas/raw/refs/heads/main/KLineAtlas.html) · [静态网站 ZIP](https://github.com/Dotds/KLineAtlas/raw/refs/heads/main/KLineAtlas-web.zip) · [完整交付记录](DELIVERY.md) · [产品需求 PDF](KLineAtlas-PRD-v0.1.pdf) · [MIT](LICENSE)
 
+## 产品规划与接手
+
+[十二版产品路线图](product/README.md) · [已交付与待补功能](product/BASELINE.md) · [角色与个人数据隔离设计](product/ACCESS.md)
+
+当前版本的自选和目标价按浏览器保存。多人账户、私人分组与云同步处于规划阶段。
+
 ## 打开即看实时行情
 
 1. 默认打开 **BTCUSDT 永续 · 15 分钟**。选择「数字货币」「美股合约」「黄金」或「USDT 永续」。输入 `ETH`、`XAU/USD`、`NVDA.US` 直接查看对应的币安 USDT 永续。窄屏可从图表标题旁切换。
