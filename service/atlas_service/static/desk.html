@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="csrf-token" content="{{csrf}}" />
+    <title>看盘 · 烛图</title>
+    <link href="/desk-assets/desk.css" rel="stylesheet" />
+  </head>
+  <body>
+    <header>
+      <a class="brand" href="/desk"
+        ><svg viewBox="0 0 36 36" aria-hidden="true">
+          <rect width="36" height="36" rx="10" fill="#3358d8" />
+          <path d="M9 14v15m9-20v15m9-19v15" stroke="#fff" stroke-width="1.6" />
+          <path
+            d="M9 17v9m9-14v9m9-13v9"
+            stroke="#fff"
+            stroke-width="5"
+            stroke-linecap="round"
+          /></svg
+        >烛图</a
+      >
+      <nav id="nav"></nav>
+      <span id="sync" role="status"></span><a href="/" id="user">我的</a>
+    </header>
+    <main>
+      <aside id="watch">
+        <div class="row">
+          <strong>自选行情</strong><button id="groups">分组</button
+          ><button id="add" class="primary">＋ 添加</button>
+        </div>
+        <div class="row">
+          <select aria-label="自选分组" id="group"></select
+          ><button id="batch">整理</button>
+        </div>
+        <div id="items"></div>
+      </aside>
+      <section id="board">
+        <div id="empty">
+          <svg width="74" height="65" viewBox="0 0 74 65" aria-hidden="true">
+            <circle cx="37" cy="32" r="32" fill="#edf3ff" />
+            <path
+              d="M21 24v25m16-34v28m16-32v24"
+              stroke="#4a70d9"
+              stroke-width="2"
+            />
+            <path
+              d="M21 30v12m16-10v-9m16-6v12"
+              stroke="#4a70d9"
+              stroke-width="8"
+              stroke-linecap="round"
+            />
+          </svg>
+          <h2 id="hint">正在核对身份…</h2>
+          <p id="subtitle"></p>
+          <button id="start" class="primary" hidden>添加品种</button>
+        </div>
+        <div id="active" hidden>
+          <div class="ticker">
+            <strong id="symbol"></strong><b id="price">—</b
+            ><button id="star">收藏</button><button id="expand">大图</button>
+          </div>
+          <div id="origin"></div>
+          <div id="frames" class="row"></div>
+          <div id="info"></div>
+          <div
+            id="plots"
+            tabindex="0"
+            aria-label="价格图，左右键逐柱查看，Esc 回最新"
+          ></div>
+          <div class="row ribbon" id="ribbon"></div>
+        </div>
+      </section>
+      <aside id="reading">
+        <h2>图表解读</h2>
+        <div id="evidence">选择品种查看走势与结构依据</div>
+      </aside>
+    </main>
+    <dialog id="panel">
+      <div class="row">
+        <h2 id="heading"></h2>
+        <button id="close" aria-label="关闭">✕</button>
+      </div>
+      <div id="content"></div>
+      <footer id="foot"></footer>
+    </dialog>
+    <div id="toast" role="status" hidden></div>
+    <script src="/static/account.js"></script>
+    <script src="/desk-assets/engine.js"></script>
+    <script src="/desk-assets/studies.js"></script>
+    <script src="/desk-assets/chart.js"></script>
+    <script src="/desk-assets/tools.js"></script>
+    <script src="/desk-assets/desk.js"></script>
+    <script src="/desk-assets/plot.js"></script>
+    <script src="/desk-assets/panels.js"></script>
+  </body>
+</html>

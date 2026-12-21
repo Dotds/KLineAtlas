@@ -31,9 +31,9 @@ from .web import api_error, csrf_ok, trace_of as _trace
 
 log = logging.getLogger("atlas.service")
 STATIC = Path(__file__).with_name("static")
-ALLOWED_RETURN_PATHS = {"/", "/sessions", "/login"}
+ALLOWED_RETURN_PATHS = {"/desk","/", "/sessions", "/login"}
 CSP = ("default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; "
-       "style-src 'unsafe-inline'; script-src 'self'; connect-src 'self'")
+       "style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'")
 def content_security_policy(issuer_origin: str) -> str:
     """表单提交后会跳转到身份提供方，form-action 需要放行该来源。"""
     return CSP.replace("form-action 'self'", f"form-action 'self' {issuer_origin}", 1)
@@ -718,6 +718,21 @@ async def account_js(request: Request) -> Response:
     return Response((STATIC / "account.js").read_bytes(), media_type="text/javascript")
 
 
+async def desk(request,principal,conn):
+    from html import escape
+    return HTMLResponse((STATIC / "desk.html").read_text(encoding="utf8").replace("{{csrf}}",escape(principal.csrf_token)))
+
+
+async def asset(request):
+    name=request.path_params["asset"]
+    if name in ("chart.js","studies.js","engine.js"):
+        path=STATIC.parents[2]/name
+    elif name in ("desk.js","desk.css","tools.js","panels.js","plot.js"):
+        path=STATIC/name
+    else:return Response(status_code=404)
+    return Response(path.read_bytes(),media_type="text/css" if name.endswith(".css") else "text/javascript")
+
+
 def create_app(config: Config, *, oidc: OidcAdapter | None = None, market=None) -> Starlette:
     @asynccontextmanager
     async def lifespan(app: Starlette):
@@ -739,6 +754,8 @@ def create_app(config: Config, *, oidc: OidcAdapter | None = None, market=None) 
     page, api = requires_session(page=True), requires_session()
     app = Starlette(routes=[
         Route("/", page(home)),
+        Route("/desk",page(desk)),
+        Route("/desk-assets/{asset}",asset),
         Route("/sessions", page(sessions_page)),
         Route("/login", login_page),
         Route("/auth/start", join_page),

@@ -1,0 +1,101 @@
+"""真实浏览器和隔离行情夹具。生产路由不加载测试数据。"""
+
+import os, time, math
+import pytest
+from .test_authz import org, grant, allow
+from .org import ALL_ACTIONS
+from .test_browser import playwright_api, sign_in
+from .test_watchlists import A
+
+
+@pytest.mark.browser
+@pytest.mark.anyio
+async def test_mobile_workspace(org, stub):
+    grant(org, org.alice_id, [allow([A], ALL_ACTIONS)])
+
+    async def data(r, action, frame, before):
+        now = int(time.time() * 1000)
+        if action == "quote":
+            return {"price": 22.02, "clock": "trade", "quality": "snapshot", "t": now}
+        end = before or now // 60000 * 60000
+        rows = []
+        for i in range(200):
+            v = 22 + math.sin(i * 0.15) * 0.65 + math.cos(i * 0.29) * 0.25
+            rows.append(
+                dict(
+                    t=end - (200 - i) * 60000,
+                    end=end - (199 - i) * 60000,
+                    o=v + 0.10 * math.sin(i),
+                    h=v + 0.17,
+                    l=v - 0.14,
+                    c=v,
+                    v=10000 + i * 7,
+                    closed=True,
+                )
+            )
+        return {"bars": rows, "quality": "ok"}
+
+    org.market.read = data
+    async with playwright_api.async_playwright() as pw:
+        browser = await pw.chromium.launch(args=["--no-sandbox"])
+        errors = []
+        try:
+            ctx = await browser.new_context(viewport={"width": 390, "height": 844})
+            p = await sign_in(ctx, org.service, stub, "alice")
+            p.on("pageerror", lambda e: errors.append(str(e)))
+            p.set_default_timeout(4500)
+            await p.goto(org.service.base_url + "/desk")
+            await p.wait_for_selector("#group option", state="attached")
+            await p.click("#groups")
+            await p.fill("#name", "芯片")
+            await p.click("#create")
+            await p.wait_for_selector("#panel", state="hidden")
+            await p.click("#add")
+            await p.wait_for_selector("#found input")
+            await p.check("#found input")
+            await p.get_by_text("预览添加", exact=True).click()
+            await p.get_by_text("确认添加", exact=True).click()
+            await p.click(".stock")
+            await p.wait_for_selector("#plots svg")
+            for w, h in [(390, 844), (360, 800), (1280, 720), (1440, 900)]:
+                await p.set_viewport_size({"width": w, "height": h})
+                await p.wait_for_timeout(180)
+                assert await p.evaluate(
+                    "document.documentElement.scrollWidth <= innerWidth"
+                )
+                if w < 600:
+                    assert (await p.locator("#plots").bounding_box())[
+                        "height"
+                    ] >= h * 0.6 - 1
+                if os.getenv("QA_SHOTS"):
+                    await p.screenshot(
+                        path=os.path.join(os.environ["QA_SHOTS"], str(w) + ".png")
+                    )
+            await p.get_by_text("联动", exact=True).click()
+            await p.check('[value="1h"]')
+            await p.get_by_text("保存到本设备类型").click()
+            await p.wait_for_selector("#plots>div:nth-child(2) svg")
+            await p.focus("#plots")
+            await p.keyboard.press("ArrowLeft")
+            await p.get_by_text("盲盘", exact=True).click()
+            await p.get_by_text("开始", exact=True).click()
+            await p.wait_for_selector("#plots svg")
+            assert not await p.is_visible("#watch")
+            await p.get_by_text("锁定判断").click()
+            await p.fill("#thought", "研究记录")
+            await p.fill("#against", "失效条件")
+            await p.get_by_text("锁定原稿", exact=True).click()
+            await p.wait_for_selector("#panel", state="hidden")
+            await p.get_by_text("退出回放", exact=True).click()
+            await p.get_by_text("复盘", exact=True).click()
+            await p.wait_for_selector("#notes .card")
+            await p.click("#close")
+            grant(org, org.alice_id, [])
+            await p.wait_for_selector("#active", state="hidden", timeout=5100)
+            assert not errors
+        except Exception:
+            print("errors", errors)
+            print("body", (await p.locator("body").inner_text())[:460])
+            raise
+        finally:
+            await browser.close()
