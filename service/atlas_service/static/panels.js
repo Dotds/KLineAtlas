@@ -129,7 +129,12 @@ async function adminPanel() {
   if (ticket !== modalID || epoch !== S.epoch) return;
   panel(
     "成员与权限",
-    '<div id="members"></div><h3>来源许可</h3>' +
+    '<div id="members"></div><h3>后台提醒</h3><p>' +
+      (status.worker?.recent
+        ? "最近一分钟内已完成轮询"
+        : "未收到近期轮询，请检查提醒进程") +
+      (status.worker ? " · " + esc(status.worker.completed) : "") +
+      "</p><h3>来源许可</h3>" +
       status.licenses
         .map(
           (x) =>
@@ -781,10 +786,11 @@ async function alertPanel() {
       row.textContent = [
         m.symbol,
         types[m.mode],
-        m.sample.price ?? m.frame,
+        m.sample.price != null ? "最新成交价 " + fmt(m.sample.price) : m.frame,
         m.source,
         time(m.at),
         m.quiet ? "静默" : "",
+        m.read ? "已读" : "未读",
       ].join(" · ");
       if (!m.read)
         row.append(

@@ -173,3 +173,12 @@ async def test_switch_30_and_10_page_restorations(org, stub):
                 await p.close()
         finally:
             await browser.close()
+
+
+def test_long_interval_heartbeats_keep_structure_armed():
+    rule = {"mode": "up", "repeat": True, "cooldown": 1, "_state": {}}
+    for i in range(300):
+        assert not advance(rule, {"t": 1, "match": True}, 3000 * i)
+    assert advance(rule, {"t": 900001, "match": True}, 900000)
+    assert not advance(rule, {"t": 900001, "match": True}, 903000)
+    assert not advance(rule, {"t": 1800001, "match": True}, 1800000)

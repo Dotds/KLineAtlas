@@ -720,6 +720,14 @@ async def status(request, principal, conn):
     ).fetchall()
     return JSONResponse(
         {
+            "worker": (
+                await (
+                    await conn.execute(
+                        "SELECT completed_at::text AS completed, completed_at>=clock_timestamp()-interval '60 seconds' AS recent FROM atlas.worker_health WHERE site_id=%s",
+                        (principal.site_id,),
+                    )
+                ).fetchone()
+            ),
             "licenses": items,
             "transfers": transfers,
             "quality": getattr(request.app.state.market, "report", lambda: [])(),

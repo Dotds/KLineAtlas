@@ -154,6 +154,11 @@ def test_worker_and_inbox(org):
             await pool.close()
 
     asyncio.run(run())
+    assert org.owner.get("/api/v1/admin/status").json()["worker"]["recent"]
+    org.service.execute(
+        "UPDATE atlas.worker_health SET completed_at=now()-interval '2 minutes'"
+    )
+    assert not org.owner.get("/api/v1/admin/status").json()["worker"]["recent"]
     inbox = c.get(P + "inbox").json()["messages"]
     assert len(inbox) == 1 and inbox[0]["rule"] == key
     assert not org.dave.get(P + "inbox").json()["messages"]

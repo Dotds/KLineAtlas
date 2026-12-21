@@ -224,8 +224,11 @@ class Sources:
                     rows = [x for x in rows if x["end"] <= before]
                 if not rows:
                     raise ProviderUnavailable("没有更早的历史")
-                if source != "binance" and raw.get("complete") is not True:
-                    state = "unknown"
+                if source != "binance" and state == "ok":
+                    if raw.get("complete") is not True:
+                        state = "unknown"
+                    elif raw.get("delay_ms", 0) > 0:
+                        state = "delayed"
                 if not before and rows[-1]["end"] < now() - 15000 and state == "ok":
                     state = "stale"
                 result = dict(bars=rows, quality=state, missing=gaps, clock="open")
@@ -234,7 +237,11 @@ class Sources:
                 if (
                     t <= 0
                     or t > now() + 5000
-                    or raw["clock"] not in ("trade", "batch", "book")
+                    or raw["clock"]
+                    not in (
+                        ("trade", "batch") if action == "quote" else ("book", "batch")
+                    )
+                    or raw.get("delay_ms", 0) < 0
                 ):
                     raise ValueError()
                 state = (

@@ -135,6 +135,10 @@ def advance(rule, sample, ts):
     state = rule["_state"]
     prior = state.get("prev")
     if state.get("boot") == BOOT and sample["t"] <= state["t"]:
+        # An unchanged last closed bar is normal during a longer interval. A
+        # verified poll is a heartbeat, never a second signal or a revised price.
+        if sample["t"] == state["t"] and "price" not in rule:
+            state["seen"] = ts
         return False
     fresh = state.get("boot") == BOOT and ts - state["seen"] <= 60000
     state.update(boot=BOOT, t=sample["t"], seen=ts, prev=sample.get("price"))
@@ -263,6 +267,18 @@ async def tick(pool, provider, slug):
             logging.error("单项提醒运行失败，下一轮重试")
 
     await asyncio.gather(*(run(j) for j in jobs))
+    async with transaction(pool) as conn:
+        site = await (
+            await conn.execute("SELECT site_id FROM atlas.site_by_slug(%s)", (slug,))
+        ).fetchone()
+        if not site:
+            raise RuntimeError("未初始化站点")
+    async with transaction(pool, site_id=site["site_id"], role="worker") as conn:
+        await conn.execute(
+            """INSERT INTO atlas.worker_health(site_id) VALUES(%s)
+          ON CONFLICT(site_id) DO UPDATE SET completed_at=clock_timestamp()""",
+            (site["site_id"],),
+        )
 
 
 async def main():
@@ -271,9 +287,25 @@ async def main():
     provider = Sources()
     await pool.open()
     try:
-        while True:
-            await tick(pool, provider, config.site_slug)
-            await asyncio.sleep(3)
+        # An independent session keeps a single sampler per site. Losing it
+        # stops this process before the next batch and releases the lock.
+        import psycopg
+
+        async with await psycopg.AsyncConnection.connect(
+            config.database_url, autocommit=True
+        ) as lease:
+            row = await (
+                await lease.execute(
+                    "SELECT pg_try_advisory_lock(hashtextextended(%s,1))",
+                    ("worker:" + config.site_slug,),
+                )
+            ).fetchone()
+            if not row[0]:
+                raise RuntimeError("本站已有提醒进程")
+            while True:
+                await lease.execute("SELECT 1")
+                await tick(pool, provider, config.site_slug)
+                await asyncio.sleep(3)
     finally:
         await provider.close()
         await pool.close()

@@ -70,6 +70,7 @@ def restore(conn, ledger):
     cleanup(conn)
     conn.execute("UPDATE atlas.sessions SET revoked_at=now() WHERE revoked_at IS NULL")
     conn.execute("DELETE FROM atlas.auth_requests")
+    conn.execute("DELETE FROM atlas.worker_health")
     conn.execute(
         "UPDATE atlas.invitations SET revoked_at=now() WHERE revoked_at IS NULL AND consumed_at IS NULL"
     )

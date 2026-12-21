@@ -16,9 +16,17 @@ python -m atlas_service.maintenance ledger | grep -Fxq '[]'
 unset ATLAS_OWNER_DATABASE_URL ATLAS_ADMIN_DATABASE_URL ATLAS_DB_APP_PASSWORD ATLAS_DB_OWNER_PASSWORD
 python -m uvicorn atlas_service.main:app --host 127.0.0.1 --port 18182 --no-access-log &
 app=$!
-trap 'kill "$app" 2>/dev/null || true; wait "$app" || true' EXIT
+python -m atlas_service.alerts &
+worker=$!
+trap 'kill "$app" "$worker" 2>/dev/null || true; wait "$app" || true; wait "$worker" || true' EXIT
 python - <<'PY'
-import time,urllib.request
+import time,urllib.request,os,psycopg
+with psycopg.connect(os.environ['ATLAS_DATABASE_URL'],autocommit=True) as db:
+    db.execute("SELECT set_config('app.role','worker',false), set_config('app.site_id',site_id::text,false) FROM atlas.site_by_slug(%s)",(os.environ['ATLAS_SITE_SLUG'],))
+    for i in range(60):
+        if db.execute("SELECT 1 FROM atlas.worker_health").fetchone(): break
+        time.sleep(.25)
+    else: raise RuntimeError("worker did not complete the first batch")
 for i in range(60):
     try:
         with urllib.request.urlopen("http://127.0.0.1:18182/healthz",timeout=2) as r:

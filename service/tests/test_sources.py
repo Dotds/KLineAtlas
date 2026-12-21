@@ -27,7 +27,13 @@ def test_time_order_and_dispute():
 @pytest.mark.anyio
 async def test_trade_clock_is_not_batch_or_mark():
     s = Sources()
-    r = dict(provider="binance", market="perp", venue="Binance", kind="perpetual", quote_ccy="USDT")
+    r = dict(
+        provider="binance",
+        market="perp",
+        venue="Binance",
+        kind="perpetual",
+        quote_ccy="USDT",
+    )
     data = dict(t=now(), price="100.1", clock="trade", basis="last")
 
     async def fetch(*args):
@@ -41,3 +47,51 @@ async def test_trade_clock_is_not_batch_or_mark():
     with pytest.raises(ProviderUnavailable):
         await s.read(r, "quote")
     assert s.report()[0]["samples"] == 3
+
+
+@pytest.mark.anyio
+async def test_gateway_identity_clock_and_delayed_bars(monkeypatch):
+    monkeypatch.setenv("ATLAS_STOCK_GATEWAY", "https://licensed.example.test")
+    monkeypatch.setenv("ATLAS_STOCK_TOKEN", "controlled")
+    source = Sources()
+    r = dict(
+        id="x1",
+        provider="licensed",
+        market="cn",
+        native_symbol="600000",
+        source_epoch="v1",
+        venue="XSHG",
+        kind="equity",
+        quote_ccy="CNY",
+        tick=0.01,
+    )
+    data = {
+        "instrument_id": "x1",
+        "clock": "batch",
+        "basis": "last",
+        "price": 10,
+        "t": now(),
+        "delay_ms": 60000,
+    }
+
+    async def get(url, params, headers):
+        assert headers == {"Authorization": "Bearer controlled"}
+        assert params["venue"] == "XSHG" and params["epoch"] == "v1"
+        return data
+
+    source.get = get
+    try:
+        assert (await source.read(r, "quote"))["quality"] == "delayed"
+        data["clock"] = "book"
+        with pytest.raises(ProviderUnavailable):
+            await source.read(r, "quote")
+        data.update(
+            complete=True,
+            bars=[dict(t=now() - 60000, end=now(), o=10, c=11, l=9, h=12)],
+        )
+        assert (await source.read(r, "bars"))["quality"] == "delayed"
+        data.update(instrument_id="other")
+        with pytest.raises(ProviderUnavailable):
+            await source.read(r, "bars")
+    finally:
+        await source.close()

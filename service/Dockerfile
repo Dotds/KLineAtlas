@@ -12,7 +12,7 @@ COPY engine.js chart.js studies.js /opt/atlas/
 COPY service/atlas_service/ ./atlas_service/
 USER atlas
 RUN python -m atlas_service.cli --help >/dev/null && test -s atlas_service/static/desk.js \
-    && test -s atlas_service/migrations/007_lifecycle.sql \
+    && test -s atlas_service/migrations/008_worker_health.sql \
     && echo '{"rows":[],"tick":1}' | node atlas_service/structure.cjs
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 CMD python -c "import urllib.request as u;u.urlopen('http://127.0.0.1:8080/healthz',timeout=3).close()"

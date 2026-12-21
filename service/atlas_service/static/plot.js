@@ -385,7 +385,7 @@ function render() {
       auction: "集合竞价",
       break: "午休",
       halted: "停牌",
-    }[p.session] || "",
+    }[p.session || q?.session] || "",
     qualities[p.status] || p.status,
   ]
     .filter(Boolean)
