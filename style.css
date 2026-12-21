@@ -532,3 +532,21 @@ body:has(#desk.expanded:not([hidden])) .workbar{justify-content:center}
   .marks .small{display:none}
   #expand{padding:0 5px}
 }
+
+/* Quote freshness and instrument selection */
+#liveMeta.warning,.oldBadge{color:#9b4a0c;font-weight:600}
+.oldQuote strong,.oldQuote .num b{color:#788497}
+.oldBadge{background:#fff2df;padding:2px 6px;border-radius:5px}
+.meta{flex-wrap:wrap;row-gap:2px}
+#directoryStatus{color:var(--sub)}
+.addSymbols .row{gap:8px;margin-bottom:10px}
+.addSymbols #ticker{width:min(100%,260px);font-size:14px;min-height:38px}
+.addSymbols .bt{min-height:36px}
+.sourceGrid article p.copy{line-height:1.8}
+.sourceGrid article .row+p{margin-top:14px}
+#desk.expanded #liveMeta:not([hidden]){display:block}
+@media(max-width:795px){
+  #desk.expanded .meta:has(#liveMeta:not([hidden])){display:flex}
+  #liveMeta:not([hidden]){line-height:16px}
+  .sourceGrid article{padding:16px}
+}

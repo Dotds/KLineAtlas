@@ -13,7 +13,7 @@ BASE = "https://fapi.binance.com/fapi/v1/"
 
 def js(body, value=None):
     res = subprocess.run(["node", "-e", """
-    require('./feeds.js'); require('./perps.js');
+    require('./feeds.js'); require('./instruments.js'); require('./perps.js');
     const F = AtlasPerps, x = JSON.parse(require('node:fs').readFileSync(0,'utf8'));
     const log = x => console.log(JSON.stringify(x));
     """ + body], text=True, cwd=ROOT, input=json.dumps(value), capture_output=True, timeout=20)
@@ -31,7 +31,9 @@ def get(path):
 
 def validate():
     specs = js("log(F.keys.map(s=>[F.pair(s),F.tick(s),F.barsPath(s,'15m')]))")
-    info = {r["symbol"]: r for r in get("exchangeInfo")["symbols"]}
+    raw = get("exchangeInfo")
+    print("Supported directory", js("log(AtlasInstruments.directory(x).size)", raw), flush=True)
+    info = {r["symbol"]: r for r in raw["symbols"]}
     for s, tick, _ in specs:
         r = info[s]
         assert r["status"] == "TRADING" and r["quoteAsset"] == "USDT"

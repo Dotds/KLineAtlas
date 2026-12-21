@@ -49,7 +49,7 @@ test('changing to unconfigured stock clears sample and old events',()=>{
   assert.doesNotMatch(el.graph.innerHTML,/data-event/);
   click({asset:9});run('fixture()');assert.equal(run('count'),80);
   assert.equal(run("custom('<bad>')"),-1);
-  assert.equal(run("custom('00700.HK')"),4);
+  assert.equal(run("custom('00700.HK')"),1);
 });
 test('local file input uses the original time base, rejects bad replacements',async()=>{
   const {el,run,read}=app();
@@ -117,40 +117,40 @@ test('web snapshots survive an unavailable history, without a synthetic chart',(
 });
 test('duplicate multi-chart symbols and main chart share a single stream',()=>{
   const {run,click,el}=app();
-  run("let starts=0;AtlasFeed.connect=(s,f,send)=>{starts++;send({state:'stream',note:'test',rows:make(0,3,0)});return ()=>{}};panels=[0,0,8,8];panelPeriod=3");
-  click({asset:0});click({page:3});
+  run("let starts=0;P.connect=(s,f,send)=>{starts++;send({state:'stream',note:'test',rows:make(0,3,0)});return ()=>{}};panels=[start,start,start+1,start+1];panelPeriod=3");
+  click({asset:run('start')});click({page:3});
   assert.equal(run('starts'),2);
   for(let j=0;j<4;j++)assert.match(el['plot'+j].innerHTML,/<svg/);
 });
 
-test('first load subscribes to all 13 perpetuals with no simulated prices or demo entry',()=>{
+test('first load subscribes to all 25 perpetuals with no simulated prices or demo entry',()=>{
   const {run,el,read}=app();
   assert.equal(run('feed'),'market');assert.equal(run('code()'),'BTCUSDT.P');
   assert.equal(run('count'),0);assert.match(el.status.textContent,/BTCUSDT/);
   assert.doesNotMatch(el.graph.innerHTML,/<svg/);
   assert.doesNotMatch(read('index.html')+read('app.js')+read('terminal.js'),/AtlasDemo|demo\.js|示例行情|返回示例|对比后续走势/);
-  el.market.value=6;run('renderList()');assert.equal(el.num.textContent,13);
+  el.market.value=6;run('renderList()');assert.equal(el.num.textContent,25);
   for(const s of run('P.keys'))assert.ok(el.list.innerHTML.includes(s.slice(0,-2)));
-  assert.equal(run("custom('BTCUSDT')"),9);
-  assert.equal(run("custom('NVDA.US')"),1);
+  assert.equal(run("custom('BTCUSDT')"),run('start'));
+  assert.equal(run("custom('NVDA.US')"),run('symbols.indexOf("NVDAUSDT.P")'));
   assert.equal(run("symbols[custom('NVDAUSDT')]"),'NVDAUSDT.P');
   assert.equal(run("priceFor('MONUSDT.P',.001256)"),'0.001256');
 });
-test('mark and aggregate tape cannot overwrite last price, spot has its own target',()=>{
+test('mark cannot change the trade price and old spot targets stay isolated',()=>{
   const {run,el,click}=app();
   run("fixture();const now=Date.now();targets.BTCUSDT=10;quoteSink({kind:'quote',s:code(),value:{price:9,t:now,prev:10}});quoteSink({kind:'quote',s:code(),value:{price:11,t:now,prev:10}});quoteSink({kind:'mark',s:code(),value:{price:13,index:14,t:now,rate:.0001}});showQuotes()");
   assert.equal(run('alerts.length'),0);
   assert.match(el.contractStats.innerHTML,/13\.00/);assert.match(el.price.innerHTML,/11\.00/);
   click({pane:'book'});assert.match(el.tape.innerHTML,/聚合成交/);
-  click({asset:0});assert.equal(run('code()'),'BTCUSDT');assert.equal(el.contractStats.hidden,true);
+  click({asset:0});assert.equal(run('code()'),'600519.SH');assert.equal(el.contractStats.hidden,true);
   assert.doesNotMatch(el.price.innerHTML,/11\.00/);assert.doesNotMatch(el.tape.innerHTML,/聚合成交/);
 });
 test('clearing custom symbols preserves built-in perpetuals and a failed connection stays empty',()=>{
   const {run,click,el}=app();
-  run("custom('SOLUSDT');chartSink({state:'paused',note:'offline'})");
+  run("custom('600066.SH');chartSink({state:'paused',note:'offline'})");
   assert.equal(run('count'),0);assert.doesNotMatch(el.graph.innerHTML,/<svg/);
   click({},'clear');
-  assert.equal(run("symbols.length"),22);assert.equal(run("symbols.includes('CRCLUSDT.P')"),true);
+  assert.equal(run("symbols.length"),29);assert.equal(run("symbols.includes('CRCLUSDT.P')"),true);
 });
 
 test('new trades update the perpetual price and late tickers cannot roll it back',()=>{
@@ -206,4 +206,49 @@ test('color reversal toggles the chart and quote palette together',()=>{
   assert.equal(reversed(),false);
   click({},'color');assert.equal(reversed(),true);
   click({},'color');assert.equal(reversed(),false);
+});
+test('only A/H shares go into the stock poller and all supported aliases open the contract',async()=>{
+  const {run,click,el}=app();
+  run(`let stocksRequested=[],pendingStock,contractsRequested=[];
+    stopQuotes();M.quotes=async group=>{stocksRequested.push(...group);return {}};
+    M.poll=(fn,ms)=>{if(ms===20000)pendingStock=fn();return ()=>{}};
+    M.subscribe=AtlasFeed.connect=AtlasFeed.gold=()=>{throw Error('unexpected venue')};
+    P.connect=s=>{contractsRequested.push(s);return ()=>{}};watchQuotes()`);
+  await run('pendingStock');
+  assert.deepEqual([...run('stocksRequested')],['600519.SH','700.HK','300750.SZ','9988.HK']);
+  for(const [alias,key] of [['NVDA.US','NVDA'],['AAPL','AAPL'],['XAU/USD','XAU'],['ETH/USDT','ETH'],['SOLUSDT','SOL'],['BTC','BTC']]){
+    run("$('ticker')").value=alias;click({},'add');
+    assert.equal(run('code()'),key+'USDT.P');
+    assert.equal(run('contractsRequested.at(-1)'),key+'USDT.P');
+    assert.equal(run('allowed(code(),"1m")'),true);
+  }
+  run("$('ticker')").value='BTC.US';click({},'add');assert.match(el.notice.textContent,/目录/);
+  assert.equal(run('code()'),'BTCUSDT.P');
+});
+test('a new trade paints before a chart tick, summary and snapshot cannot roll it back',async()=>{
+  const {run,el}=app();
+  run(`const now=Date.now();quoteSink({kind:'trade',s:code(),value:{price:120,t:now,seq:1}});
+    quoteSink({kind:'quote',s:code(),value:{price:110,t:now+5,prev:100}});
+    quoteSink({kind:'quote',s:code(),value:{price:102,t:now+9,prev:100,snapshot:true}})`);
+  await new Promise(done=>setTimeout(done,130));
+  assert.match(el.price.innerHTML,/120\.00/);assert.match(el.liveMeta.textContent,/聚合成交/);
+  run("quoteSink({kind:'marketLost'});showQuotes()");
+  assert.match(el.price.innerHTML,/上次价/);assert.match(el.liveMeta.textContent,/中断/);
+  run("targets[code()]=112;quoteSink({kind:'trade',s:code(),value:{price:100,t:Date.now(),seq:3}});showQuotes()");
+  assert.equal(run('alerts.length'),0);assert.doesNotMatch(el.price.innerHTML,/上次价/);
+});
+test('directory additions subscribe and clear, restored spot/stock aliases never create spot subscriptions',async()=>{
+  const {run,click,el}=app();
+  await run(`globalThis.fetch=async()=>({ok:true,json:async()=>({symbols:['BTC','LINK','NFLX'].map(base=>({
+    baseAsset:base,pair:base+'USDT',symbol:base+'USDT',quoteAsset:'USDT',status:'TRADING',
+    underlyingType:base==='NFLX'?'EQUITY':'COIN',contractType:base==='NFLX'?'TRADIFI_PERPETUAL':'PERPETUAL',
+    filters:[{filterType:'PRICE_FILTER',tickSize:'.005'}]
+  }))})});pending=['LINKUSDT'];loadDirectory()`);
+  assert.equal(run('symbols.at(-1)'),'LINKUSDT.P');
+  run("$('ticker')").value='NFLX.US';click({},'add');
+  assert.equal(run('code()'),'NFLXUSDT.P');
+  assert.match(run('P.topics(code())[0]'),/nflxusdt@aggTrade/);
+  assert.equal(run('priceFor(code(),1.025)'),'1.025');
+  click({},'clear');assert.equal(run("P.has('NFLXUSDT.P')"),false);
+  assert.equal(run('code()'),'BTCUSDT.P');
 });

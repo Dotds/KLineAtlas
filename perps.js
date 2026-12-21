@@ -2,15 +2,28 @@
 'use strict';
 globalThis.AtlasPerps=(()=>{
   const rest='https://fapi.binance.com/fapi/v1/',ws='wss://fstream.binance.com/';
-  // Exchange metadata checked against exchangeInfo. No account or leverage settings.
-  const specs=[
-    ['BTC','比特币',.1],['SOXL','半导体 ETF',.01],['PONS','Pons',.0001],
-    ['MU','美光科技',.01],['MINIMAX','MiniMax',.01],['MON','Monad',.000001],
-    ['BTW','BTW',.0001],['MRNA','Moderna',.01],['XAU','黄金',.01],
-    ['INTC','英特尔',.01],['NVDA','英伟达',.01],['ZHIPU','智谱',.01],['CRCL','Circle',.01]
-  ];
-  const contracts=new Map(specs.map(([base,name,tick])=>[base+'USDT.P',{base,name,tick}]));
+  const U=AtlasInstruments,contracts=new Map(U.defaults);
   const keys=[...contracts.keys()],has=s=>contracts.has(s);
+  let directory=null;
+  const available=s=>has(s)&&(!directory||directory.has(s));
+  const lookup=input=>U.resolve(input,directory||contracts);
+  function enroll(key){
+    if(!has(key)){
+      if(!directory?.has(key))throw Error('合约尚未验证');
+      contracts.set(key,directory.get(key));keys.push(key);
+    }
+    return contracts.get(key);
+  }
+  function forget(){
+    for(const key of keys.splice(U.defaults.size))contracts.delete(key);
+  }
+  async function discover(signal){
+    const data=U.directory(await request('exchangeInfo',signal));
+    if(signal.aborted||!data.has('BTCUSDT.P'))throw Error('目录不完整');
+    directory=data;
+    for(const key of keys)if(data.has(key))contracts.set(key,data.get(key));
+    return data;
+  }
   function pair(key){
     if(!has(key))throw Error('未知永续合约');
     return key.slice(0,-2);
@@ -23,8 +36,8 @@ globalThis.AtlasPerps=(()=>{
     const out={};
     for(const x of rows){
       const s=x.symbol+'.P';
-      if(has(s)&&positive(x.lastPrice)&&positive(x.openPrice)&&recent(x.closeTime,now,90000))
-        out[s]={price:+x.lastPrice,prev:+x.openPrice,t:x.closeTime,source:'Binance 永续',snapshot:true};
+      if(available(s)&&positive(x.lastPrice)&&positive(x.openPrice)&&recent(x.closeTime,now,90000))
+        out[s]={price:+x.lastPrice,prev:+x.openPrice,t:x.closeTime,source:'币安永续',snapshot:true};
     }
     if(!Object.keys(out).length)throw Error('合约快照已过期');
     return out;
@@ -32,9 +45,9 @@ globalThis.AtlasPerps=(()=>{
   function packet({stream,data:d},target,now=Date.now()){
     if(!d||!recent(d.E,now)||typeof d.s!=='string'||(d.st!=null&&+d.st!==1))return;
     const s=d.s+'.P',name=d.s.toLowerCase()+'@';
-    if(!has(s))return;
+    if(!available(s))return;
     if(stream===name+'miniTicker'&&d.e==='24hrMiniTicker'&&positive(d.c)&&positive(d.o))
-      return {kind:'quote',s,value:{price:+d.c,prev:+d.o,t:d.E,source:'Binance 永续'}};
+      return {kind:'quote',s,value:{price:+d.c,prev:+d.o,t:d.E,source:'币安永续'}};
     if(s!==target)return;
     if(stream===name+'markPrice@1s'&&d.e==='markPriceUpdate'&&positive(d.p)&&positive(d.i)){
       const rate=d.r!==''&&d.r!=null&&Number.isFinite(+d.r)?+d.r:null;
@@ -63,25 +76,26 @@ globalThis.AtlasPerps=(()=>{
   }
   function url(type,streams){return ws+type+'/stream?streams='+streams.join('/')}
   function topics(target){
-    const data=keys.map(s=>pair(s).toLowerCase()+'@miniTicker');
-    if(!has(target))return [url('market',data)];
+    const data=keys.filter(available).map(s=>pair(s).toLowerCase()+'@miniTicker');
+    if(!available(target))return [url('market',data)];
     const s=pair(target).toLowerCase();
     return [url('market',[...data,s+'@aggTrade',s+'@markPrice@1s']),url('public',[s+'@depth5@500ms'])];
   }
   // Top-of-book and aggregate trades use separate public and market routes.
   let lastSnapshot=0;
   function subscribe(target,send){
-    let dead=false,lastQuote=0,timer;
+    let dead=false,timer;
+    const seen=new Map();
     const ctrl=new AbortController();
     async function load(){
       if(dead)return;
       let delay=30000;
       try{
-        if(Date.now()-lastQuote>15000&&Date.now()-lastSnapshot>25000){
+        if(keys.some(s=>available(s)&&Date.now()-(seen.get(s)||0)>15000)&&Date.now()-lastSnapshot>25000){
           const data=snapshots(await request('ticker/24hr',ctrl.signal));
           if(dead)return;
           lastSnapshot=Date.now();
-          for(const [s,value] of Object.entries(data))send({kind:'quote',s,value});
+          for(const [s,value] of Object.entries(data))if(Date.now()-(seen.get(s)||0)>15000)send({kind:'quote',s,value});
         }
       }catch(e){if(e.stop||dead)return;delay=60000}
       if(!dead)timer=setTimeout(load,delay);
@@ -107,7 +121,7 @@ globalThis.AtlasPerps=(()=>{
           socket.onmessage=e=>{
             let item;try{item=packet(JSON.parse(e.data),target)}catch{return}
             if(!item||dead)return;
-            if(item.kind==='quote')lastQuote=Date.now();
+            if(item.kind==='quote'||item.kind==='trade')seen.set(item.s,Date.now());
             delay=2000;reset();send(item);
           };
         }catch{lost()}
@@ -131,6 +145,7 @@ globalThis.AtlasPerps=(()=>{
   }
   // Keep the most recent verified frames visible while reconnecting.
   function connect(s,f,send){
+    if(!available(s)){send({state:'paused',rows:[],note:'当前无在交易的币安合约'});return ()=>{}}
     const path=barsPath(s,f),endpoint=ws+'market/ws/'+pair(s).toLowerCase()+'@kline_'+f;
     let closed=false,socket,ctrl,retry,watch,delay=2500,rows=[],lastEvent=0;
     function clear(){
@@ -161,7 +176,9 @@ globalThis.AtlasPerps=(()=>{
           try{
             const msg=JSON.parse(e.data),now=Date.now();
             if(lastEvent&&msg.E<=lastEvent)return;
-            rows=apply(rows,msg,s,f,now);lastEvent=msg.E;delay=2500;reset();
+            const next=apply(rows,msg,s,f,now);
+            if(next===rows)return;
+            rows=next;lastEvent=msg.E;delay=2500;reset();
             send({state:'stream',rows,note:'K 线推送',lag:now-msg.E});
           }catch(e){failed('重新核对 K 线')}
         };
@@ -170,5 +187,5 @@ globalThis.AtlasPerps=(()=>{
     load();
     return ()=>{closed=true;clear()};
   }
-  return {keys,contracts,has,tick,pair,topics,barsPath,packet,apply,parseBars,snapshots,connect,subscribe};
+  return {keys,contracts,has,available,discover,enroll,lookup,forget,tick,pair,topics,barsPath,packet,apply,parseBars,snapshots,connect,subscribe};
 })();

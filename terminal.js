@@ -1,12 +1,13 @@
 'use strict';
 const M=AtlasMarket,P=AtlasPerps;
-const streamed=s=>M.crypto(s)||P.has(s);
+const streamed=s=>P.has(s);
 const instrument=i=>assets[i][0]+(P.has(symbols[i])?' 永续':'');
 const formatters=new Map();
 function priceFor(s,n){
   if(!P.has(s))return AtlasChart.fmt(n);
   if(!formatters.has(s)){
-    const digits=Math.max(2,Math.round(-Math.log10(P.tick(s))));
+    const [coefficient,exponent]=P.tick(s).toExponential().split('e');
+    const digits=Math.max(2,(coefficient.split('.')[1]||'').length-Number(exponent));
     formatters.set(s,new Intl.NumberFormat('en-US',{minimumFractionDigits:digits,maximumFractionDigits:digits}));
   }
   return formatters.get(s).format(n);
@@ -22,7 +23,7 @@ function analyseBars(data,s){
   computed.set(end,{first:data[0],step,value});
   return value;
 }
-const chartConnect=(s,frame,send)=>(P.has(s)?P:AtlasFeed).connect(s,frame,send);
+const chartConnect=(s,frame,send)=>P.connect(s,frame,send);
 let mark=null,futureKey='',cancelFuture=()=>{};
 function contractStats(s){
   const el=$('contractStats');
@@ -35,7 +36,7 @@ function contractStats(s){
     .map(([k,v])=>`<span>${k}<b>${v}</b></span>`).join('');
 }
 let stockSource='web',pane='read',monitor=AtlasMonitor.create(),book=null,trades=[],bookTime=0;
-let quoteKey='',socketKey='',refreshList=0,tapeTimer=0,highlights={},tickets={},cancelQuotes=()=>{},cancelTape=()=>{};
+let quoteKey='',refreshList=0,tapeTimer=0,highlights={},tickets={},cancelQuotes=()=>{};
 let alerts=[],targets={},rules={levels:true,events:true},bellTimer,unread=0;
 let layout=4,panels=['BTC','SOXL','XAU','NVDA','PONS','MON'].map(k=>AtlasCatalog.symbols.indexOf(k+'USDT.P')),panelPeriod=3,panelStop=()=>{},panelCache=new Map();
 try{
@@ -50,7 +51,7 @@ function saveRules(){
 }
 function allowed(s,f){
   if(feed!=='market'||P.has(s))return true;
-  const a=M.frames(s,s==='XAU_USD'?(goldBars?'broker':'web'):stockSource);
+  const a=M.frames(s,stockSource);
   return !a||a.includes(f);
 }
 const following=()=>feed==='market'&&connection!=='frozen';
@@ -92,15 +93,30 @@ function setPane(p){
   if(p==='book')tape();
   if(p==='alerts'){unread=0;$('alertNum').textContent='';alertForm()}
 }
+// Price alerts run on every accepted event. Coalesce only the DOM writes.
+let headerTimer=0,watchDirty=false,lastHealth=0;
+function quoteChanged(s){
+  watchDirty=true;
+  if(s===code()&&!page&&!headerTimer)headerTimer=setTimeout(()=>{
+    headerTimer=0;
+    if(following()&&!page)paintPrice();
+  },85);
+}
 function processQuote(s,v){
   if(!following())return;
   const old=tickets[s],now=Date.now();
   if(!v){
-    if(s===code()&&!M.crypto(s))monitor=AtlasMonitor.create();
+    if(s===code())monitor=AtlasMonitor.create();
     if(old)old.off=true;else tickets[s]={off:true,source:'无数据'};
-    return;
+    quoteChanged(s);return;
   }
-  if(old?.t>v.t)return;
+  // miniTicker is a 24h summary, its event time can postdate the trade it describes.
+  if(P.has(s)&&old?.price&&!old.off){
+    if(v.prev&&!v.snapshot&&(v.t>=old.t||!old.prev))old.prev=v.prev;
+    if(v.snapshot&&!old.snapshot&&now-old.t<=15000)return;
+    if(old.trade&&!v.trade&&v.t-old.t<2000){quoteChanged(s);return}
+  }
+  if(old?.t>v.t&&(!old.snapshot||v.snapshot||old.t-v.t>1500))return;
   const ok=q=>q&&!q.snapshot&&['推送','快照'].includes(M.health(s,q,now));
   const dir=ok(old)&&ok(v)?AtlasMonitor.crossing(old.price,v.price,targets[s]):'';
   if(dir){
@@ -109,28 +125,61 @@ function processQuote(s,v){
     if(pane==='alerts'&&s===code())alertForm();
   }
   if(old?.price&&old.price!==v.price)highlights[s]={at:now,tone:tone(v.price-old.price)};
-  tickets[s]=v;
+  tickets[s]=v;quoteChanged(s);
+}
+function ageText(t){
+  const sec=Math.floor((Date.now()-t)/1000);
+  if(sec< -1)return '请核对时钟';
+  if(sec<1)return '刚刚';
+  return sec<60?sec+' 秒前':sec<3600?Math.floor(sec/60)+' 分钟前':sec<86400?Math.floor(sec/3600)+' 小时前':'超过 1 天';
+}
+function paintPrice(){
+  const s=code(),q=tickets[s],state=M.health(s,q);
+  contractStats(s);
+  const issue=['中断','延迟','过期','时间异常'].includes(state);
+  $('price').classList.toggle('oldQuote',issue);
+  $('liveMeta').classList.toggle('warning',issue);
+  if(q?.price){
+    const d=q.prev?(q.price/q.prev-1)*100:null;
+    const badge=issue?`<small class="oldBadge">${state} · 上次价</small>`:'';
+    $('price').innerHTML=`<strong>${fmt(q.price)}</strong><span class="unit">${term()[3]}</span>${badge|| (d==null?'':`<b class="${tone(d)}">${pct(d)}</b><small>${streamed(s)?'24h':'较昨收'}</small>`)}`;
+    const src=streamed(s)?'币安永续 · '+(q.trade?'聚合成交':q.snapshot?'24h 快照':'最新价'):q.source;
+    const clock=new Date(q.t).toISOString().slice(11,19);
+    $('liveMeta').textContent=src+' · '+state+' · '+clock+' UTC · '+ageText(q.t)+(cnSource(s)?'（批次）':streamed(s)?'':' · 可能延迟');
+  }else{
+    const missing=streamed(s)&&!P.available(s);
+    $('liveMeta').textContent=missing?'该合约当前不可用':q?.off?'报价中断 · K 线独立更新':stockSource==='broker'&&!streamed(s)?'本机历史快照':'等待报价';
+    if(streamed(s)){
+      if(!count||missing||q?.off)$('price').innerHTML='<strong>—</strong>';
+      else $('liveMeta').textContent='暂无独立报价 · 显示 K 线末值';
+    }
+  }
 }
 function showQuotes(){
   if(!following())return;
   if(page===3)panelPrices();
   if(page)return;
-  renderList();
-  const s=code(),q=tickets[s],state=M.health(s,q);
-  contractStats(s);
-  if(q?.price){
-    const d=q.prev?(q.price/q.prev-1)*100:null;
-    $('price').innerHTML=`<strong>${fmt(q.price)}</strong><span class="unit">${term()[3]}</span>${d==null?'':`<b class="${tone(d)}">${pct(d)}</b><small>${streamed(s)?'24h':'较昨收'}</small>`}`;
-    $('liveMeta').textContent=q.source+' · '+state+' · '+iso(q.t).slice(5)+':'+new Date(q.t).toISOString().slice(17,19)+' UTC'+
-      (cnSource(s)?' 批次':streamed(s)||s==='XAU_USD'?'':' · 可能延迟');
-  }else $('liveMeta').textContent=q?.off?'报价中断 · K 线状态单独显示':stockSource==='broker'&&!streamed(s)?'本机历史快照':'等待报价';
+  renderList();watchDirty=false;lastHealth=Date.now();
+  paintPrice();
   if(pane==='book')tape();
+}
+function flushQuotes(){
+  if(!following()||page===1||page===2)return;
+  const health=Date.now()-lastHealth>=1000;
+  if(!watchDirty&&!health)return;
+  if(page===3)panelPrices();
+  else{
+    refreshRows();
+    if(health)paintPrice();
+  }
+  if(health)lastHealth=Date.now();
+  watchDirty=false;
 }
 function tape(){
   const s=code(),q=tickets[s],perp=P.has(s),coin=streamed(s);
   const visible=following(),b=visible?(coin?book:q?.book):null;
   const fresh=b&&(coin?Date.now()-bookTime<8000:!q.off&&!['过期','时间异常','延迟'].includes(M.health(s,q)));
-  const unit=perp?P.contracts.get(s).base:coin?s.replace(/USDT$/,''):'手';
+  const unit=perp?P.contracts.get(s).base:'手';
   const rowsFor=(a,sell)=>{
     const levels=a.map(([p,n],i)=>`<div class="lv ${sell?'sell':'buy'}" style="--w:${100*n/Math.max(...a.map(r=>r[1]))}%"><small>${sell?'卖':'买'}${i+1}</small><b>${fmt(p)}</b><span>${n.toLocaleString('en-US',{maximumFractionDigits:8})}</span></div>`);
     return (sell?levels.reverse():levels).join('');
@@ -140,19 +189,19 @@ function tape(){
     ${fresh?`<div class="between small"><span>档位　 ·　 价格</span><span>量 / ${unit}</span></div>${rowsFor(b.asks,true)}
       <div class="midline between"><b>价差 ${fmt(b.asks[0][0]-b.bids[0][0])}</b><small>${new Date(b.t).toISOString().slice(11,19)} UTC</small></div>${rowsFor(b.bids,false)}`:
       `<p class="disclaimer">${!visible?'重新连接后显示盘口。':coin?'正在等待有效的五档快照。':'该来源暂未提供有效五档。'}</p>`}
-    <div class="subtitle between">${perp?'聚合成交':'逐笔成交'} <small>${coin?'数量 / '+unit:'仅现货币对及永续'}</small></div>
+    <div class="subtitle between">${perp?'聚合成交':'逐笔成交'} <small>${coin?'数量 / '+unit:'仅支持永续'}</small></div>
     ${print?trades.slice(0,7).map(v=>`<div class="tickrow"><small>${new Date(v.t).toISOString().slice(11,19)}</small><b class="${v.buy?'up':'down'}">${v.buy?'↑':'↓'} ${fmt(v.price)}</b><span>${v.qty}</span></div>`).join(''):'<p class="small">暂无成交记录</p>'}
-    <p class="small micro">${perp?'UTC · 币安聚合成交，箭头表示主动成交方向。':coin?'UTC · 箭头指示主动成交方向，盘口为接收时刻。':'网页快照可能延迟。没有有效数据时不填充盘口。'}</p>`;
+    <p class="small micro">${perp?'UTC · 币安聚合成交，箭头表示主动成交方向。':'网页快照可能延迟。没有有效数据时不填充盘口。'}</p>`;
 }
 function stopQuotes(){
-  cancelQuotes();cancelTape();cancelFuture();cancelFuture=()=>{};futureKey='';mark=null;
-  clearTimeout(bellTimer);$('toast').hidden=true;quoteKey=socketKey='';cancelQuotes=cancelTape=()=>{};
+  clearTimeout(headerTimer);headerTimer=0;cancelQuotes();cancelFuture();cancelFuture=()=>{};futureKey='';mark=null;
+  clearTimeout(bellTimer);$('toast').hidden=true;quoteKey='';cancelQuotes=()=>{};
   clearInterval(refreshList);clearInterval(tapeTimer);tickets={};highlights={};book=null;trades=[];
 }
 function watchQuotes(){
   if(!following()){stopQuotes();return}
-  const stocks=symbols.filter(s=>M.cn(s)||M.hk(s)||M.us(s));
-  const key=stockSource+stocks.join(',')+goldBars;
+  const stocks=symbols.filter(s=>M.cn(s)||M.hk(s));
+  const key=stockSource+stocks.join(',');
   if(quoteKey!==key){
     stopQuotes();quoteKey=key;
     const stop=[];
@@ -172,28 +221,17 @@ function watchQuotes(){
         }));
       }
     }
-    if(!goldBars)stop.push(M.poll(()=>AtlasFeed.gold(),35000,(v,e)=>{
-      processQuote('XAU_USD',v?{...v,source:'Gold API'}:null);
-      if(active===2&&following()&&!goldBars){
-        snap=v;connection=e?'paused':'quote';$('status').textContent=e?'黄金报价不可用 · 稍后重试':'Gold API · 每 35 秒检查';
-        render();
-      }
-      showQuotes();
-    }));
     cancelQuotes=()=>stop.forEach(f=>f());
-    refreshList=setInterval(showQuotes,1100);
+    refreshList=setInterval(flushQuotes,250);
     tapeTimer=setInterval(()=>{if(pane==='book'&&!page)tape()},360);
   }
-  const coins=symbols.filter(M.crypto),spot=M.crypto(code())?code():null;
-  const future=P.has(code())?code():null;
-  const topic=coins.join()+spot,fkey=future||'watch';
-  if(topic===socketKey&&fkey===futureKey)return;
+  const future=P.available(code())?code():null;
+  const fkey=(future||'watch')+'|'+P.keys.filter(P.available).join(',');
+  if(fkey===futureKey)return;
   trades=[];book=mark=null;
   function consume({s,kind,value:v}){
     if(!following())return;
     if(kind==='quote'){
-      const prev=tickets[s];
-      if(P.has(s)&&!v.snapshot&&prev?.t>v.t&&prev.price&&prev.prev==null)prev.prev=v.prev;
       processQuote(s,v);return;
     }
     if(s!==code())return;
@@ -201,22 +239,13 @@ function watchQuotes(){
     else if(kind==='book'&&(!book||book.seq<v.seq)){book=v;bookTime=v.t}
     else if(kind==='trade'&&(!trades.length||trades[0].seq<v.seq)){
       trades.unshift(v);trades.length=Math.min(12,trades.length);
-      if(P.has(s))processQuote(s,{t:v.t,price:v.price,prev:tickets[s]?.prev,source:'Binance 永续'});
+      if(P.has(s))processQuote(s,{t:v.t,price:v.price,prev:tickets[s]?.prev,source:'币安永续',trade:true});
     }
   }
-  if(topic!==socketKey){
-    cancelTape();socketKey=topic;
-    cancelTape=M.subscribe(coins,spot,item=>{
-      if(item.kind==='lost'){
-        if(spot===code()){book=null;trades=[]}
-        coins.forEach(k=>processQuote(k,null));return;
-      }
-      consume(item);
-    });
-  }
-  if(fkey!==futureKey){
+  {
     cancelFuture();futureKey=fkey;
     cancelFuture=P.subscribe(future,item=>{
+      if(futureKey!==fkey||!following())return;
       if(item.kind==='marketLost'){
         P.keys.forEach(s=>processQuote(s,null));
         if(future===code()){mark=null;trades=[]}
@@ -236,7 +265,7 @@ function marketEvents(){
     now-last.t<=({'1d':1.5,'1w':8,'1M':32}[frame])*86400000;
   const valid=streamed(s)?connection==='stream':currentBar&&state==='快照'&&stockSource!=='broker';
   if(!valid){monitor=AtlasMonitor.create();return}
-  for(const e of monitor.feed(rows,result,rules))toast(s,e.title,e.price,frameName()+' · '+(P.has(s)?'Binance 永续':M.crypto(s)?'Binance 现货':stockLabel(s)));
+  for(const e of monitor.feed(rows,result,rules))toast(s,e.title,e.price,frameName()+' · '+(P.has(s)?'币安永续':stockLabel(s)));
 }
 function grid(){
   panelStop();
@@ -258,10 +287,10 @@ function grid(){
     const s=symbols[idx];
     if(!following()){put(idx,[],'回放已冻结 · 重新连接恢复');continue}
     if(idx===active&&frame===frames[period]){put(idx,rows,$('status').textContent);continue}
-    if(!allowed(s,frame)){put(idx,[],idx===2?'仅报价快照':'暂无该周期 · 可切日 K');continue}
+    if(!allowed(s,frame)){put(idx,[],'暂无该周期 · 可切日 K');continue}
     put(idx,[],'载入中');
     if(streamed(s))stops.push(chartConnect(s,frame,a=>put(idx,a.rows||[],a.note+' · '+periods[panelPeriod])));
-    else if(stockSource==='broker'||(idx===2&&goldBars)||(cnSource(s)&&!local()))put(idx,[],'本机快照 · 请展开单图');
+    else if(stockSource==='broker'||(cnSource(s)&&!local()))put(idx,[],'本机快照 · 请展开单图');
     else stops.push(M.poll(signal=>M.stocks(s,frame,stockSource,signal,tickets[s]),cnSource(s)?120000:75000,
       (data,e)=>put(idx,data||[],e?'暂不可用 · 自动重试':stockLabel(s)+' · '+periods[panelPeriod]+' · 快照')));
   }
@@ -309,7 +338,7 @@ function terminalClick(x){
   }
   if('provider'in d){
     if(d.provider!=='web'&&!local()){observe('该来源需在本机启动 server.py 并配置行情账户。网页参考仍可使用。');return true}
-    stockSource=d.provider;goldBars=false;pick(stockSource==='broker'?1:3,'market');return true;
+    stockSource=d.provider;pick(symbols.indexOf('600519.SH'),'market');return true;
   }
   if(x.id==='toast'){go(0);setPane('alerts');$('toast').hidden=true;return true}
   if(x.id==='arm'||x.id==='disarm'){
