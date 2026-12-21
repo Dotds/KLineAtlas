@@ -1,0 +1,84 @@
+#connection {
+  border: 1px solid #dae4f9;
+  border-radius: 10px;
+  background: #f6f9ff;
+  padding: 14px;
+  margin: 10px 0;
+  color: #25466e;
+  line-height: 1.8;
+}
+#connection button {
+  padding: 5px 10px;
+  margin: 6px 8px 0 0;
+}
+#localImport {
+  margin-left: auto;
+  color: var(--blue);
+  background: #f0f5ff;
+}
+#sync {
+  margin: 0;
+}
+#user {
+  background: #eaf1ff;
+  color: #274a9b;
+  display: flex;
+  align-items: center;
+}
+#plots > div {
+  color: var(--soft);
+}
+#plots > div:not(:has(svg)) {
+  display: grid;
+  place-items: center;
+  background: linear-gradient(#f8faff, white);
+}
+#watch .stock span:last-child {
+  min-width: 84px;
+}
+#watch .stock small {
+  font-size: 12px;
+}
+#content pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: #f3f6fc;
+  border-radius: 8px;
+  padding: 12px;
+}
+#content .card p {
+  font-size: 14px;
+}
+@media (max-width: 960px) {
+  #user,
+  #sync {
+    display: none;
+  }
+  header {
+    gap: 6px;
+    padding: 0 5px;
+  }
+  nav {
+    overflow: auto;
+    flex: 1;
+  }
+}
+@media (max-width: 760px) {
+  nav {
+    gap: 0;
+    justify-content: space-between;
+  }
+  nav button {
+    font-size: 14px;
+    padding: 4px 6px;
+  }
+  #localImport {
+    display: none;
+  }
+  #connection {
+    font-size: 13px;
+  }
+  #watch .stock span:last-child {
+    min-width: 98px;
+  }
+}
