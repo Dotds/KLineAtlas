@@ -649,7 +649,13 @@ function renderResults() {
     const el = document.createElement("div");
     el.className = "card";
     el.textContent =
-      (x?.code || "已移出") + " · " + (r.reason || r.match?.title || "未匹配");
+      (x?.code || "已移出") +
+      " · " +
+      (r.reason || r.match?.title || "未匹配") +
+      (r.frame
+        ? " · " + choices[r.frame] + " · " + (qualities[r.quality] || "待核实")
+        : "") +
+      (r.match ? " · 确认 " + time(r.match.confirmed) : "");
     if (r.match) {
       el.insertAdjacentHTML("beforeend", evidence(r.match));
       el.append(

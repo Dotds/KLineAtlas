@@ -1,6 +1,7 @@
 """响应头、Cookie、日志与配置边界。"""
 import hashlib
 import logging
+import ssl
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -134,7 +135,7 @@ def test_https_logout_removes_browser_cookies(database, stub, tmp_path):
     service = Service(app_url=database["app_url"], owner_url=database["owner_url"],
                       site_id=database["site_id"], stub=stub, port=free_port(), tls=(key_path, cert_path))
     try:
-        client = httpx.Client(base_url=service.base_url, verify=cert_path, follow_redirects=True, timeout=20,
+        client = httpx.Client(base_url=service.base_url, verify=ssl.create_default_context(cafile=cert_path), follow_redirects=True, timeout=20,
                               headers={"user-agent": UA, "origin": service.url})
         assert login(client, stub, "alice", invite=service.invite(ALICE)).status_code == 200
         assert client.cookies.get("__Host-atlas_session")

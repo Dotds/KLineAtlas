@@ -281,7 +281,15 @@ def _validate_grants(raw):
         if (
             not isinstance(item, dict)
             or set(item) - GRANT_FIELDS
-            or not {"provider", "market", "effect", "basis_ref"} <= set(item)
+            or not {
+                "provider",
+                "market",
+                "effect",
+                "basis_ref",
+                "actions",
+                "instruments",
+            }
+            <= set(item)
         ):
             return None
         provider, market, effect, basis = (

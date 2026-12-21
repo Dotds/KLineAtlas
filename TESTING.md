@@ -4,7 +4,7 @@
 
 [逐版证据、隔离场景和放行条件](product/PROGRESS.md) · [安装与备份](service/DEPLOY.md) · [持续集成](https://github.com/Dotds/KLineAtlas/actions)
 
-使用隔离 PostgreSQL 16 集群，Python 3.12、Node 22、Chromium。安装 pg_dump 和 pg_restore 并加入 PATH。测试的建库程序会创建和配置固定名称的数据库角色，只能指向专用临时集群。由环境注入 ATLAS_TEST_ADMIN_URL，集群管理员仅供运行测试，测试结束销毁集群。
+使用隔离 PostgreSQL 16 集群，Python 3.12 与 Chromium。本地 Node 24.24.0，CI 和容器使用 Node 22。安装 pg_dump 和 pg_restore 并加入 PATH。测试的建库程序会创建和配置固定名称的数据库角色，只能指向专用临时集群。由环境注入 ATLAS_TEST_ADMIN_URL，集群管理员仅供运行测试，测试结束销毁集群。
 
 ```sh
 cd service
@@ -24,7 +24,8 @@ python3 product/plan.py --check --pack
 
 | 验证 | 本地结果与判定范围 |
 |---|---|
-| 账户服务 | 113 项通过，含真实 PostgreSQL 事务、受控身份方、HTTP 和 Chromium。CI 遇跳过则失败 |
+| 账户服务 | 115 项通过，含真实 PostgreSQL 事务、受控身份方、HTTP 和 Chromium。CI 遇跳过则失败 |
+| 跨站隔离 | 两个站点共用测试数据库和身份方。同一人在甲站为成员，在乙站为站主。检查访问者、成员、管理员、审计员与站主的角色、授权及分组边界 |
 | 同机隔离 | 30 轮交替登录，10 次模拟页面缓存恢复。服务端撤权时由受控上游驱动已建立的 SSE 连接 |
 | 负载与私有性 | 10 个独立受邀账号，每个 2 组各 100 个品种。10 轮并发共 100 次本地 HTTP 读取，独立复跑 P95 为 81.1 毫秒，逐次检查组名和计数 |
 | 移动工作台 | 360×800、390×844、1280×720、1440×900 无横向溢出，手机绘图区含量柱至少 60%。双周期、键盘、原稿、跨端撤权均有浏览器测试 |

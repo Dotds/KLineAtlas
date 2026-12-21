@@ -95,3 +95,41 @@ async def test_gateway_identity_clock_and_delayed_bars(monkeypatch):
             await source.read(r, "bars")
     finally:
         await source.close()
+
+
+def test_catalogue_relisting_is_atomic(database, monkeypatch, tmp_path):
+    import json, psycopg
+    from atlas_service import catalogue
+    from types import SimpleNamespace
+
+    monkeypatch.setenv("ATLAS_OWNER_DATABASE_URL", database["owner_url"])
+    monkeypatch.setenv("ATLAS_SITE_SLUG", "test-site")
+    cfg = tmp_path / "catalogue.json"
+    cfg.write_text(json.dumps({"binance": ["ABCUSDT"]}))
+    x = dict(
+        contractType="PERPETUAL",
+        status="TRADING",
+        symbol="ABCUSDT",
+        quoteAsset="USDT",
+        baseAsset="ABC",
+        onboardDate=100,
+        filters=[dict(filterType="PRICE_FILTER", tickSize="0.01")],
+    )
+    response = SimpleNamespace(
+        raise_for_status=lambda: None, json=lambda: {"symbols": [x]}
+    )
+    monkeypatch.setattr(catalogue.http, "get", lambda *a, **kw: response)
+    catalogue.main(cfg)
+    catalogue.main(cfg)
+    x["onboardDate"] = 202
+    catalogue.main(cfg)
+    x["onboardDate"] = 100
+    with pytest.raises(ValueError):
+        catalogue.main(cfg)
+    with psycopg.connect(database["owner_url"]) as db:
+        assert db.execute(
+            "SELECT id,status,listing_epoch FROM atlas.instruments ORDER BY listing_epoch"
+        ).fetchall() == [
+            ("binance.ABCUSDT.100", "delisted", 1),
+            ("binance.ABCUSDT.202", "active", 2),
+        ]

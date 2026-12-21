@@ -173,6 +173,16 @@ function download(data, name) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
+function groupProgress(ids, label) {
+  for (const g of S.groups) if (ids.has(g.id)) g.progress = label;
+  for (const o of $("group").options) {
+    const g = S.groups.find((x) => x.id === o.value);
+    if (g) o.textContent = g.name + " · " + (g.progress || "已保存");
+  }
+  document.querySelectorAll("[data-group-status]").forEach((el) => {
+    if (ids.has(el.dataset.groupStatus)) el.textContent = label;
+  });
+}
 function groupOptions(withAll = true) {
   return (
     (withAll ? '<option value="all">全部自选</option>' : "") +
@@ -188,6 +198,7 @@ function renderList() {
   if (!curr) S.selected = "all";
   $("group").innerHTML = groupOptions();
   $("group").value = S.selected;
+  groupProgress(new Set(), "");
   $("items").replaceChildren();
   for (const item of curr?.items ?? all()) {
     const b = btn(
@@ -307,6 +318,17 @@ async function saveGroup(
 ) {
   if (changing) return;
   changing = true;
+  const involved = new Set([
+    ...(body.list_ids || []),
+    body.source_id,
+    body.list_id,
+    path.split("/")[1],
+  ]);
+  if (body.op === "remove_everywhere")
+    for (const g of S.groups)
+      if (g.items.some((x) => body.instrument_ids.includes(x.id)))
+        involved.add(g.id);
+  groupProgress(involved, "保存中");
   $("sync").textContent = "保存中…";
   try {
     await api("me/watchlists" + path, body, method, {
@@ -321,6 +343,8 @@ async function saveGroup(
         : "收藏";
     tip("自选已保存");
   } catch (e) {
+    if (S.locked) return;
+    groupProgress(involved, e.status ? "未保存" : "待重试");
     $("sync").textContent = "尚未保存";
     if (e.status === 412) {
       const before = selected()?.name || "全部自选";
@@ -420,7 +444,10 @@ function manageGroups() {
       const name = document.createElement("b");
       name.className = "grow";
       name.textContent = g.name;
-      el.append(name);
+      const badge = document.createElement("small");
+      badge.dataset.groupStatus = g.id;
+      badge.textContent = g.progress || "已保存";
+      el.append(name, badge);
       if (!g.default)
         el.append(
           btn("改名", () => {
@@ -440,9 +467,12 @@ function manageGroups() {
                 p.alerts +
                 " 条。提醒单独保留。</p><p>" +
                 esc(p.unique.join("、")) +
-                "</p>",
+                "</p>" +
+                (p.over_limit
+                  ? "<p>默认组剩余位置不足。请先腾出位置，或确认移除独有项。</p>"
+                  : ""),
               [
-                [
+                !p.over_limit && [
                   "只删除分组并保留独有项",
                   () =>
                     saveGroup(
