@@ -22,6 +22,7 @@ from starlette.routing import Route
 
 from . import management, pages
 from . import market as market_routes
+from . import private, watch
 from .config import Config
 from .db import create_pool, set_context, transaction
 from .oidc import OidcAdapter, OidcError, OidcUnavailable
@@ -737,6 +738,12 @@ def create_app(config: Config, *, oidc: OidcAdapter | None = None, market=None) 
         Route("/auth/step-up", step_up_page),
         Route("/auth/begin", begin, methods=["POST"]),
         Route("/auth/callback", callback),
+        Route("/api/v1/me/watchlists",api(private.endpoint(watch.watch)),methods=["GET","POST"]),
+        Route("/api/v1/me/watchlists/{gid}",api(private.endpoint(watch.watch)),methods=["PATCH"]),
+        Route("/api/v1/me/watchlists/{gid}/remove",api(private.endpoint(watch.watch)),methods=["POST"]),
+        Route("/api/v1/me/watchlists/batch",api(private.endpoint(watch.watch)),methods=["POST"]),
+        Route("/api/v1/me/watchlists/preview",api(private.endpoint(watch.watch)),methods=["POST"]),
+        Route("/api/v1/me/changes",api(private.endpoint(watch.changes))),
         Route("/api/v1/me", api(me)),
         Route("/api/v1/me/sessions", api(my_sessions)),
         Route("/api/v1/me/touch", api(touch_session), methods=["POST"]),
