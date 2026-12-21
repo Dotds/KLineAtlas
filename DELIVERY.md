@@ -92,3 +92,11 @@ Python 3.12 运行 7 项离线测试通过，包含 9 种周期的两类响应�
 [行情路由](ROUTING.md) · [沪深股票配置](DATA.md) · [合约清单](PERPETUALS.md) · [测试记录](TESTING.md) · [部署和回滚](RUNBOOK.md)
 
 [单文件](KLineAtlas.html) 140,296 字节，[网页部署包](KLineAtlas-web.zip) 141,859 字节，校验见 [SHA256SUMS](SHA256SUMS)。私人站发布前逐一比对 ZIP 的 14 个文件与静态目录，全部一致。站点已升级，访问范围保持不变。回退可使用[前一版完整目录](https://github.com/Dotds/KLineAtlas/tree/26443491d41f74b99ae93479827bb51943c46573)。
+
+## 14 · 产品规划与开发交接 1.0 · 2026-12-21
+
+[设计总纲与十二版需求](product/README.md) · [19 页评审稿](product/KLineAtlas-Plan.pdf) · [开发交接包](product/KLineAtlas-Handoff.zip) · [接手手册](product/HANDOFF.md)
+
+本次仅交付规划，应用仍为 v0.7.0-alpha.1。对照 21 项现状，建立 72 对需求与验收、14 个隔离场景、权限与数据契约。规划文档分阶段提交，依次为[现状](https://github.com/Dotds/KLineAtlas/commit/1ee6d1293dcc1857c020aeab9992f6a312358226)、[权限](https://github.com/Dotds/KLineAtlas/commit/d2a52940ea32a6911c2d932e804dc53387a5ff6d)、[版本需求](https://github.com/Dotds/KLineAtlas/commit/b241637bb9de91b51eecb8a5957638af80347f45)、[技术交接](https://github.com/Dotds/KLineAtlas/commit/e8bb0e103d616a02d7c74c9196c5b6a124b5c2e0)及[图文评审稿](https://github.com/Dotds/KLineAtlas/commit/d4a47fda743d874fb87edac09f9029cfaa0b450c)。
+
+执行 `python3 product/plan.py --check --pack` 校验目录顺序、需求与验收映射、链接、JSON 和交接包。以上只校验文档，应用账户、按人授权、私人分组及后续功能均未上线。

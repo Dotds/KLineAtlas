@@ -90,7 +90,11 @@ def pack():
             item = ZipInfo(f.relative_to(ROOT.parent).as_posix(), (2026, 12, 21, 0, 0, 0))
             item.compress_type = ZIP_STORED
             item.external_attr = 0o100644 << 16
-            z.writestr(item, f.read_bytes())
+            body = f.read_bytes()
+            if f.name == "BASELINE.md":
+                repo = "https://github.com/Dotds/KLineAtlas/blob/2d2254dbb4a1fedf923e21b71972444a8707c09b/"
+                body = f.read_text().replace("](../", "]("+repo).encode()
+            z.writestr(item, body)
     return out.getvalue()
 
 

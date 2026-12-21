@@ -2,6 +2,10 @@
 
 当前基线为 [v0.7.0-alpha.1](https://github.com/Dotds/KLineAtlas/tree/2d2254dbb4a1fedf923e21b71972444a8707c09b)。本文档包只做规划，未提供账户后端。接手时先确认主分支新增的实际交付，不能按规划稿自动声称某个版本已完成。
 
+## 离线交接
+
+解压后先读 product/README.md，再把本页「可复制的接手任务」交给下一位开发者或模型。包内有 12 版需求、权限与接口设计、任务索引、PDF 及生成脚本。源码与旧版核查链接指向 [GitHub 仓库](https://github.com/Dotds/KLineAtlas)，实际改代码时请拉取当前仓库。未使用用户资料或密钥。
+
 ## 任务索引
 
 [backlog.json](backlog.json) 由当前规划 Markdown 生成，包含版本依赖、需求、验收、范围和回退。定位方式为 releases → version → tasks → id。每项 test_id 是计划测试编号，只有验收记录代表执行通过。以 Markdown 为编辑源，运行 `python3 product/plan.py` 后检查差异，禁止手改 JSON。

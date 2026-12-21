@@ -4,7 +4,9 @@
 
 [能力盘点](BASELINE.md) · [账户与权限矩阵](ACCESS.md) · [页面设计](UX.md) · [数据与接口](CONTRACTS.md) · [接手手册](HANDOFF.md) · [机器可读任务清单](backlog.json)
 
-[阅读 19 页规划评审稿](KLineAtlas-Plan.pdf) · PDF 第 5 页为双用户界面示意，第 7 至 18 页逐版列出功能与验收。
+[阅读 19 页规划评审稿](KLineAtlas-Plan.pdf) · [下载完整交接包](https://github.com/Dotds/KLineAtlas/raw/refs/heads/main/product/KLineAtlas-Handoff.zip)
+
+PDF 第 5 页为双用户界面示意，第 7 至 18 页逐版列出功能与验收。
 
 ## 产品方向
 
