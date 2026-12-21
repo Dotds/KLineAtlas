@@ -1,16 +1,22 @@
 # 烛图 · KLineAtlas
 
+**账户版 0.10.0-alpha.1 · 开发预览**　[安装与恢复](service/DEPLOY.md) · [十二版进展与待验项目](product/PROGRESS.md) · [测试记录](TESTING.md)
+
+在 `/desk` 使用私人自选与分组、市场和品种授权、移动大图、画线指标、结构解读、跨组筛选、提醒与盲盘笔记。需独立部署 PostgreSQL、OIDC 及服务进程。没有站点许可的市场保持关闭。版本号对应可试用的账户基础，后续规划功能按验收进度开放。
+
+## 个人版
+
 **v0.7.0-alpha.1**　轻量的多市场 K 线分析与回放工具。点击一个突破，看清它在哪根柱得到确认、量能如何、何时失效。图表、计算与本地导入均在浏览器完成，无前端依赖。
 
-[直接下载单文件 HTML](https://github.com/Dotds/KLineAtlas/raw/refs/heads/main/KLineAtlas.html) · [静态网站 ZIP](https://github.com/Dotds/KLineAtlas/raw/refs/heads/main/KLineAtlas-web.zip) · [完整交付记录](DELIVERY.md) · [产品需求 PDF](KLineAtlas-PRD-v0.1.pdf) · [MIT](LICENSE)
+[直接下载单文件 HTML](https://github.com/Dotds/KLineAtlas/raw/refs/heads/feat/account-workspace/KLineAtlas.html) · [静态网站 ZIP](https://github.com/Dotds/KLineAtlas/raw/refs/heads/feat/account-workspace/KLineAtlas-web.zip) · [完整交付记录](DELIVERY.md) · [产品需求 PDF](KLineAtlas-PRD-v0.1.pdf) · [MIT](LICENSE)
 
 ## 产品规划与接手
 
-[产品规划 PDF](product/KLineAtlas-Plan.pdf) · [十二版产品路线图](product/README.md) · [下载产品交接包](https://github.com/Dotds/KLineAtlas/raw/refs/heads/main/product/KLineAtlas-Handoff.zip) · [已交付与待补功能](product/BASELINE.md) · [角色与个人数据隔离设计](product/ACCESS.md)
+[产品规划 PDF](product/KLineAtlas-Plan.pdf) · [十二版产品路线图](product/README.md) · [下载产品交接包](https://github.com/Dotds/KLineAtlas/raw/refs/heads/feat/account-workspace/product/KLineAtlas-Handoff.zip) · [最初能力盘点](product/BASELINE.md) · [角色与个人数据隔离设计](product/ACCESS.md)
 
-当前版本的自选和目标价按浏览器保存。多人账户的受邀登录与会话隔离已在独立的[账户版服务](service/README.md)实现（v0.8），私人分组与云同步仍在规划。
+个人版保存在当前浏览器。账户版从空自选开始，导入只在本人勾选并确认后执行。股票与永续合约使用不同来源及许可。
 
-## 打开即看实时行情
+## 个人版看盘
 
 1. 默认打开 **BTCUSDT 永续 · 15 分钟**。选择「数字货币」「美股合约」「黄金」或「USDT 永续」。输入 `ETH`、`XAU/USD`、`NVDA.US` 直接查看对应的币安 USDT 永续。窄屏可从图表标题旁切换。
 2. 查看主图上方的成交价、标记价、指数价、资金费率和结算时间。「盘口」展示五档与聚合成交。「预警」可设置一次性目标价。支撑、压力、放量突破与结构失效以当前图表为准。

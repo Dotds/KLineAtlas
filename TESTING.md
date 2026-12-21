@@ -1,5 +1,40 @@
 # 复测与验收
 
+## 账户版 0.10.0-alpha.1 · 2026-12-21
+
+[逐版证据、隔离场景和放行条件](product/PROGRESS.md) · [安装与备份](service/DEPLOY.md) · [持续集成](https://github.com/Dotds/KLineAtlas/actions)
+
+使用隔离 PostgreSQL 16 集群，Python 3.12、Node 22、Chromium。安装 pg_dump 和 pg_restore 并加入 PATH。测试的建库程序会创建和配置固定名称的数据库角色，只能指向专用临时集群。由环境注入 ATLAS_TEST_ADMIN_URL，集群管理员仅供运行测试，测试结束销毁集群。
+
+```sh
+cd service
+python -m pip install -r requirements-browser.txt
+python -m playwright install --with-deps chromium
+python -m pytest -ra --junitxml=report.xml
+python -m pytest -s tests/test_acceptance.py
+cd ..
+node --test *.test.mjs
+node check.mjs
+python3 probe.py test
+python3 -m unittest -v
+python3 build.py --check
+sha256sum -c SHA256SUMS
+python3 product/plan.py --check --pack
+```
+
+| 验证 | 本地结果与判定范围 |
+|---|---|
+| 账户服务 | 113 项通过，含真实 PostgreSQL 事务、受控身份方、HTTP 和 Chromium。CI 遇跳过则失败 |
+| 同机隔离 | 30 轮交替登录，10 次模拟页面缓存恢复。服务端撤权时由受控上游驱动已建立的 SSE 连接 |
+| 负载与私有性 | 10 个独立受邀账号，每个 2 组各 100 个品种。10 轮并发共 100 次本地 HTTP 读取，独立复跑 P95 为 81.1 毫秒，逐次检查组名和计数 |
+| 移动工作台 | 360×800、390×844、1280×720、1440×900 无横向溢出，手机绘图区含量柱至少 60%。双周期、键盘、原稿、跨端撤权均有浏览器测试 |
+| 盲盘 | 对 100 个截止时刻逐一替换下一根柱的收盘、最高和成交量。两组逐对比较可见文字、无障碍树、截图与数据长度，结果一致 |
+| 提醒与恢复 | 1,000 次受控穿越序列，长周期重复轮询、重启基线、撤权、到期与收件箱。实际 pg_dump 后恢复旧备份到随机空库，重放删除台账并核对权限、会话、约束和后台任务 |
+| 个人版 | Node 65 项，Python 11 项。180 段合成序列逐前缀与整段分析对照。构建复现、离线协议、静态文件校验通过 |
+| 从零安装 | 详见 .github/workflows/accounts.yml 和 service/tests/install.sh。在一次性专用集群建库、迁移两次、初始化站主、启动 Web 与提醒进程，再核对登录页、资源和轮询状态 |
+
+身份方、上游流与行情数据使用测试输入。以上数量指自动化用例，未替代真实市场联调、目标机器压测或用户验收。下方保留此前版本各自运行时的历史记录。
+
 ## v0.9.0-alpha.1 账户版 · 2026-12-21（实现中）
 
 账户版服务新增成员管理与行情授权。同一测试环境，77 个用例通过：v0.8 的 66 个加 v0.9 的 11 个。

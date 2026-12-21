@@ -1,5 +1,11 @@
 # 烛图交付记录
 
+## 账户版候选交付
+
+[开发记录与改动](https://github.com/Dotds/KLineAtlas/pull/3) · [源码压缩包](https://github.com/Dotds/KLineAtlas/archive/refs/heads/feat/account-workspace.zip) · [安装手册](service/DEPLOY.md) · [状态、测试与限制](product/PROGRESS.md)
+
+基于 v0.9 分支的 4d1e6f4 继续迭代，保留此前工作。账户代码、八个迁移、工作台资源、部署文件和隔离测试在 service/。个人版 HTML、ZIP、校验文件和共享引擎在仓库根目录。product/ 保存规划、原始 PDF、可重建的任务索引与进度。仅下载静态 ZIP 无法运行账户系统。当前没有生产部署、正式标签或真实行情可用率承诺。
+
 项目以公开仓库的提交为版本记录。每次完成一个可验证的增量，一起提交对应的实现、使用说明、测试与已知限制。回退时使用对应提交的完整目录。密钥、私人数据、未经许可的行情和依赖缓存不入库。
 
 ## 01 · 需求与设计归档

@@ -24,3 +24,5 @@ jobs:
         run: |
           python3 build.py --check
           sha256sum -c SHA256SUMS
+      - name: Check roadmap and offline handoff archive
+        run: python3 product/plan.py --check --pack

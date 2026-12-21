@@ -1,4 +1,6 @@
-# 能力盘点与需求缺口
+# 原始能力盘点与需求缺口
+
+这里保存 v0.7 规划时的判断。账户版最新状态及回归入口见[进展与验收](PROGRESS.md)。
 
 核对日 2026-12-21 · [产品代码 v0.7.0-alpha.1](https://github.com/Dotds/KLineAtlas/tree/2d2254dbb4a1fedf923e21b71972444a8707c09b) · [初版需求](../PRD.md) · [原始测试记录](../TESTING.md)
 

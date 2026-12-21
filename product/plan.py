@@ -83,7 +83,9 @@ def pack():
     pdf = ROOT/PDF
     require(pdf.exists(), "build PDF first")
     files = sorted([*ROOT.rglob("*.md"), ROOT/"backlog.json", ROOT/"plan.py",
-                    ROOT/"book.py", pdf, ROOT.parent/"LICENSE"])
+                    ROOT/"book.py", pdf, ROOT.parent/"LICENSE",
+                    ROOT.parent/"service"/"README.md", ROOT.parent/"service"/"DEPLOY.md",
+                    ROOT.parent/"TESTING.md", ROOT.parent/"CHANGELOG.md"])
     out = io.BytesIO()
     with ZipFile(out, "w") as z:
         for f in files:
