@@ -149,7 +149,8 @@ def endpoint(handler):
                         json.dumps(body, allow_nan=False, ensure_ascii=False).encode()
                     except (ValueError, UnicodeError):
                         raise Problem()
-                    await db.lock()
+                    if handler.__name__ not in ("archive", "replay"):
+                        await db.lock()
                 db.markets, error = await _markets(request, principal, conn)
                 if error:
                     return error

@@ -22,7 +22,7 @@ from starlette.routing import Route
 
 from . import management, pages
 from . import market as market_routes
-from . import private, watch, sources
+from . import private, watch, sources, research, alerts, privacy
 from .config import Config
 from .db import create_pool, set_context, transaction
 from .oidc import OidcAdapter, OidcError, OidcUnavailable
@@ -230,6 +230,12 @@ def requires_session(page: bool = False):
                             "/login?reason=" + failure.code + "&return_to=" + quote(request.url.path, safe="/"),
                             status_code=303)
                     return clear_lock_cookie(response, request.app.state.config)
+                pending=await (await conn.execute("SELECT 1 FROM atlas.private_objects WHERE kind='erase'")).fetchone()
+                if pending and request.url.path!="/api/v1/me/withdraw":
+                    if page:
+                        return HTMLResponse(pages._layout("注销等待期",
+                            '<h1>账户已冻结</h1><p>提交注销后 7 天内可撤回。</p><button id="withdraw">撤回并重新登录</button>',principal.csrf_token))
+                    return api_error(request,403,"closing","账户已冻结")
                 return await handler(request, principal, conn)
         return wrapper
     return decorate
@@ -745,6 +751,18 @@ def create_app(config: Config, *, oidc: OidcAdapter | None = None, market=None) 
         Route("/api/v1/me/watchlists/batch",api(private.endpoint(watch.watch)),methods=["POST"]),
         Route("/api/v1/me/watchlists/preview",api(private.endpoint(watch.watch)),methods=["POST"]),
         Route("/api/v1/me/changes",api(private.endpoint(watch.changes))),
+        Route("/api/v1/me/settings/{kind}",api(private.endpoint(research.settings)),methods=["GET","PUT"]),
+        Route("/api/v1/me/journal",api(private.endpoint(research.journal)),methods=["GET","POST","DELETE"]),
+        Route("/api/v1/me/events",api(private.endpoint(research.archive)),methods=["GET","POST"]),
+        Route("/api/v1/me/replay",api(private.endpoint(research.replay)),methods=["POST"]),
+        Route("/api/v1/me/scans",api(private.endpoint(research.candidates)),methods=["POST"]),
+        Route("/api/v1/me/scans/evaluate",api(private.endpoint(research.evaluate))),
+        Route("/api/v1/me/scans/cancel",api(private.endpoint(research.cancel)),methods=["POST"]),
+        Route("/api/v1/me/alerts",api(private.endpoint(alerts.alerts)),methods=["GET","POST","DELETE"]),
+        Route("/api/v1/me/inbox",api(private.endpoint(alerts.inbox)),methods=["GET","POST"]),
+        Route("/api/v1/me/privacy",api(private.endpoint(privacy.privacy)),methods=["POST"]),
+        Route("/api/v1/me/withdraw",api(private.endpoint(privacy.privacy)),methods=["POST"]),
+        Route("/api/v1/me/export/{key}",api(private.endpoint(privacy.privacy))),
         Route("/api/v1/me", api(me)),
         Route("/api/v1/me/sessions", api(my_sessions)),
         Route("/api/v1/me/touch", api(touch_session), methods=["POST"]),

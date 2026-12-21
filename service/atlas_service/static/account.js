@@ -117,7 +117,13 @@
     });
   });
 
-  if (csrf) {
+  const withdraw=document.querySelector('#withdraw');
+  if(withdraw) withdraw.onclick=async()=>{
+    const r=await api('POST','/api/v1/me/withdraw',{action:'withdraw'});
+    if(r.ok)location.replace('/login');
+    else withdraw.textContent=(await r.json()).message;
+  };
+  if (csrf && !withdraw) {
     let last = Date.now(), touched = last, checking = false;
     const matches = () => document.cookie.split('; ').some(pair =>
       pair === (secure ? '__Host-atlas_csrf=' : 'atlas_csrf=') + csrf);
