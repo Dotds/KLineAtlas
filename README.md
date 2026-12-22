@@ -1,5 +1,9 @@
 # 烛图 · KLineAtlas
 
+**看盘工作台 0.10.0-alpha.2 · 个人体验**　[下载独立部署包](https://github.com/Dotds/KLineAtlas/raw/refs/heads/feat/account-workspace/preview/KLineAtlas-Desk.zip) · [快速启动与数据口径](preview/README.md) · [本轮需求及后续迭代](preview/ROADMAP.md)
+
+将 ZIP 解压到独立目录，通过本机 HTTP 或 HTTPS 使用。自选支持中文搜索、方向键切换和币安永续 24 小时涨跌排序。「解读」展示当前查看时点的最近有效支撑和压力。在最新行情点「设提醒」，核对目标价后保存。个人体验站仅在当前浏览器保存资料，后台或关页不会提醒。
+
 **账户版 0.10.0-alpha.1 · 开发预览**　[安装与恢复](service/DEPLOY.md) · [十二版进展与待验项目](product/PROGRESS.md) · [测试记录](TESTING.md)
 
 在 `/desk` 使用私人自选与分组、市场和品种授权、移动大图、画线指标、结构解读、跨组筛选、提醒与盲盘笔记。需独立部署 PostgreSQL、OIDC 及服务进程。没有站点许可的市场保持关闭。版本号对应可试用的账户基础，后续规划功能按验收进度开放。

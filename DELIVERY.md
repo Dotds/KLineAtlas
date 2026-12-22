@@ -1,5 +1,11 @@
 # 烛图交付记录
 
+## 工作台 0.10.0-alpha.2 · 个人体验
+
+[需求与验收](preview/ROADMAP.md) · [使用与验证](preview/README.md) · [静态包](preview/KLineAtlas-Desk.zip) · [校验清单](preview/SHA256SUMS) · [打包脚本](preview/pack.py)
+
+自选查找、切换、最近关键位和提醒预填在两端共用。币安 24 小时榜单仅在个人体验站开启。账户后端版本和数据库不变。交付包含 16 个静态文件，不打包真实用户资料、测试行情、访问令牌或服务器配置。自动化校验入口为 `python3 -m unittest`，修改共享源码后用 `python3 preview/pack.py` 同步分发包。
+
 ## 账户版候选交付
 
 [开发记录与改动](https://github.com/Dotds/KLineAtlas/pull/3) · [源码压缩包](https://github.com/Dotds/KLineAtlas/archive/refs/heads/feat/account-workspace.zip) · [安装手册](service/DEPLOY.md) · [状态、测试与限制](product/PROGRESS.md)
