@@ -417,6 +417,7 @@ const ConfluenceUI = (() => {
             overview(slot);
           },
         ],
+      !slot.history && ["共振雷达", () => RadarUI.open(), "cf-secondary"],
       !slot.waiting && ["重新核对", refresh, "cf-secondary"],
       ["返回看盘", closePanel, "primary"],
     ];

@@ -1133,3 +1133,228 @@ dialog:has(#cfScreen) {
     font-size: 13px;
   }
 }
+
+/* Watchlist radar */
+.rd-entry {
+  color: var(--blue);
+}
+dialog:has(#radarScreen) {
+  width: min(675px, 96vw);
+  max-height: 92dvh;
+}
+#radarScreen {
+  padding-top: 3px;
+}
+.rd-inputs,
+.rd-pair,
+.rd-level,
+#rdFilters {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.rd-inputs label {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  font-size: 13px;
+  color: var(--soft);
+}
+.rd-inputs label:first-child {
+  flex: 1.2;
+}
+.rd-inputs select {
+  color: var(--ink);
+  font-size: 14px;
+}
+.rd-caption,
+#rdStatus,
+.rd-row small,
+#rdUpdates small {
+  color: var(--soft);
+  font-size: 13px;
+}
+.rd-caption {
+  margin: 7px 0 13px;
+}
+.rd-counts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  background: #f4f7fe;
+  border-radius: 12px 12px 0 0;
+  padding: 14px 0;
+}
+.rd-counts div {
+  display: grid;
+  gap: 4px;
+  padding-left: 18px;
+  color: var(--soft);
+  font-size: 13px;
+  border-left: 1px solid #dce4f3;
+}
+.rd-counts div:first-child {
+  border: 0;
+}
+.rd-counts b {
+  color: var(--ink);
+  font-size: 23px;
+  line-height: 1.2;
+}
+.rd-counts div:first-child b {
+  color: var(--blue);
+}
+#rdBar {
+  display: block;
+  appearance: none;
+  background: #e3ebfb;
+  border: 0;
+  height: 3px;
+  width: 100%;
+  accent-color: var(--blue);
+}
+#rdBar::-webkit-progress-bar {
+  background: #e3ebfb;
+}
+#rdBar::-webkit-progress-value {
+  background: var(--blue);
+}
+#rdStatus {
+  padding: 8px 0;
+}
+#rdFilters {
+  flex-wrap: wrap;
+  gap: 4px;
+  font-size: 13px;
+  margin: 3px 0 10px;
+}
+#rdFilters button {
+  padding: 4px 11px;
+}
+.rd-row {
+  border-top: 1px solid var(--line);
+}
+.rd-row[open] {
+  background: #fafcff;
+}
+.rd-row summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 13px 24px 13px 6px;
+  position: relative;
+}
+.rd-row summary::-webkit-details-marker {
+  display: none;
+}
+.rd-row summary:after {
+  content: "";
+  position: absolute;
+  right: 8px;
+  top: 44%;
+  border: solid var(--soft);
+  border-width: 0 1.6px 1.6px 0;
+  width: 7px;
+  height: 7px;
+  transform: rotate(45deg);
+}
+.rd-row[open] summary:after {
+  transform: rotate(225deg);
+}
+.rd-row summary:hover {
+  background: #f6f9fe;
+}
+.rd-pair,
+.rd-level {
+  justify-content: space-between;
+}
+.rd-pair b {
+  font-size: 16px;
+}
+.rd-pair + .rd-pair {
+  margin-top: 4px;
+  font-size: 13px;
+}
+.rd-pair strong,
+.rd-level button {
+  flex-shrink: 0;
+}
+.rd-pair .rd-delta {
+  font-weight: 600;
+  color: var(--blue);
+  background: #edf2ff;
+  padding: 2px 6px;
+  border-radius: 5px;
+}
+.rd-body {
+  display: grid;
+  gap: 10px;
+  padding: 0 10px 12px 6px;
+  font-size: 14px;
+}
+.rd-diff {
+  padding: 4px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: white;
+}
+.rd-diff div {
+  padding: 8px 0;
+}
+.rd-diff div + div {
+  border-top: 1px solid var(--line);
+}
+.rd-diff b {
+  color: var(--blue);
+  margin-right: 4px;
+}
+.rd-body small {
+  display: block;
+}
+.rd-go {
+  border: 1px solid #ccd9fa;
+  color: var(--blue);
+}
+.rd-empty {
+  padding: 18px 14px;
+  color: var(--soft);
+  background: #f6f9fe;
+  border-radius: 10px;
+  line-height: 1.8;
+}
+#rdUpdates details {
+  padding: 11px 13px;
+  background: #edf9f6;
+  margin-bottom: 9px;
+  border-radius: 10px;
+}
+#rdUpdates summary {
+  color: #086957;
+  cursor: pointer;
+}
+#rdUpdates p {
+  margin-top: 8px;
+}
+@media (max-width: 520px) {
+  .rd-inputs label {
+    display: grid;
+    gap: 3px;
+  }
+  .rd-inputs select {
+    width: 100%;
+  }
+  .rd-level button {
+    font-size: 13px;
+  }
+  #rdFilters {
+    gap: 1px;
+    justify-content: space-between;
+  }
+  #rdFilters button {
+    padding: 4px 6px;
+  }
+  .rd-counts div {
+    padding-left: 12px;
+  }
+  dialog:has(#radarScreen) footer button {
+    padding-inline: 8px;
+  }
+}

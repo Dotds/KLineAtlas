@@ -106,7 +106,9 @@ async def test_mobile_workspace(org, stub):
             await p.wait_for_selector("#plots svg")
             assert not await p.is_visible("#watch")
             assert not await p.get_by_text("信号复盘", exact=True).count()
-            assert not await p.locator(".cf-entry, #cfLayer").count()
+            assert not await p.locator(
+                ".cf-entry, #cfLayer, .rd-entry, #radarScreen"
+            ).count()
             assert not await p.is_visible("#cfBrief")
             assert not await p.locator("#evidence [data-side]").count()
             await p.get_by_text("锁定判断").click()
@@ -430,4 +432,181 @@ async def test_confluence_late_reply_after_switch(org, stub):
             assert not errors
         finally:
             pause.set()
+            await browser.close()
+
+
+@pytest.mark.browser
+@pytest.mark.anyio
+async def test_watch_radar_tracking_drafts_and_revocation(org, stub):
+    from .test_watchlists import B, edit, read
+
+    grant(org, org.alice_id, [allow([A, B], ALL_ACTIONS)])
+    home = read(org.alice)["groups"][0]["id"]
+    edit(org.alice, {"op": "add", "list_ids": [home], "instrument_ids": [A, B]})
+    phase = "start"
+    cut = int(time.time() * 1000) // 900000 * 900000
+
+    async def data(r, action, frame, before):
+        if action == "quote":
+            return dict(
+                price=100, t=int(time.time() * 1000), clock="trade", quality="snapshot"
+            )
+        step = {"15m": 900000, "1h": 3600000, "4h": 14400000}[frame]
+        end = cut // step * step
+        if frame == "15m" and phase == "start":
+            end -= step
+        rows = []
+        for i in range(210):
+            v = 100 + math.sin(i * 0.3) * 2
+            if frame == "15m" and phase != "start" and i == 209:
+                v = 112
+            rows.append(
+                dict(
+                    t=end - (210 - i) * step,
+                    end=end - (209 - i) * step,
+                    o=v,
+                    c=v,
+                    h=v + 1,
+                    l=v - 1,
+                    v=10,
+                    closed=True,
+                )
+            )
+        gap = frame == "4h" and (phase == "gap" or r["id"] == B)
+        return dict(bars=rows, quality="gap" if gap else "ok")
+
+    org.market.read = data
+    async with playwright_api.async_playwright() as pw:
+        browser = await pw.chromium.launch(args=["--no-sandbox"])
+        try:
+            p = await sign_in(
+                await browser.new_context(viewport={"width": 360, "height": 800}),
+                org.service,
+                stub,
+                "alice",
+            )
+            p.set_default_timeout(7000)
+            errors = []
+            p.on("pageerror", lambda e: errors.append(str(e)))
+            await p.goto(org.service.base_url + "/desk")
+            await p.wait_for_selector("#plots svg")
+
+            async def button(label):
+                await p.get_by_role("button", name=label, exact=True).click()
+
+            await button("筛选")
+            await (
+                p.locator("#panel")
+                .get_by_role("button", name="共振雷达", exact=True)
+                .click()
+            )
+            await button("开启跟踪")
+            await p.wait_for_selector(".rd-row")
+            assert "跟踪中" in await p.inner_text("#rdStatus")
+            assert await p.locator(".rd-row").count() == 2
+            assert not await p.inner_text("#rdUpdates")
+            await button("三周期")
+            assert await p.locator(".rd-row").count() == 1
+            await button("待核")
+            assert "600519" in await p.inner_text("#rdList")
+            await button("全部")
+            phase = "gap"
+            await button("重新扫描")
+            await p.wait_for_selector(".rd-row")
+            assert not await p.inner_text("#rdUpdates")
+            phase = "recover"
+            await button("重新扫描")
+            await p.wait_for_selector("#rdUpdates p")
+            assert "603728" in await p.inner_text("#rdUpdates")
+            assert "减弱" in await p.inner_text("#rdUpdates")
+            await button("重新扫描")
+            await p.wait_for_selector(".rd-row")
+            assert await p.locator("#rdUpdates p").count() == 1
+            await button("有变化")
+            await p.locator(".rd-row summary").first.click()
+            assert "压力减弱" in await p.inner_text("#rdList")
+            assert await p.locator("#panel").evaluate(
+                "el=>el.scrollWidth<=el.clientWidth+1"
+            )
+            await button("设支撑提醒")
+            await p.wait_for_selector("#target")
+            assert await p.input_value("#instrument") == A
+            assert await p.input_value("#mode") == "down_price"
+            assert 96 < float(await p.input_value("#target")) < 100
+            assert not await p.locator("#rules .cell").count()
+            await p.click("#close")
+            await p.click(".rd-entry")
+            await p.select_option("#rdWindow", "1")
+            await button("扫描自选")
+            await p.wait_for_selector(".rd-row")
+            await p.locator(".rd-row").first.locator("summary").click()
+            await p.locator(".rd-row").first.get_by_text("查看 K 线").click()
+            await p.wait_for_selector("#panel", state="hidden")
+            await p.wait_for_selector("#plots svg")
+            assert "603728" in await p.inner_text("#symbol")
+            await p.click(".rd-entry")
+            await button("开启跟踪")
+            await p.wait_for_selector(".rd-row")
+            grant(org, org.alice_id, [])
+            await p.wait_for_selector("#radarScreen", state="detached")
+            assert not await p.locator("#rdList, #rdUpdates").count()
+            assert not errors
+        finally:
+            await browser.close()
+
+
+@pytest.mark.browser
+@pytest.mark.anyio
+async def test_radar_cancellation_and_scope(org, stub):
+    import asyncio
+    from .test_research import setup
+    from .test_watchlists import B, edit, read
+
+    setup(org)
+    grant(
+        org,
+        org.alice_id,
+        [allow([A], ALL_ACTIONS), allow([B], ["discover", "watch", "bars"])],
+    )
+    home = read(org.alice)["groups"][0]["id"]
+    edit(org.alice, {"op": "add", "list_ids": [home], "instrument_ids": [A, B]})
+    async with playwright_api.async_playwright() as pw:
+        browser = await pw.chromium.launch(args=["--no-sandbox"])
+        hold, waiting, released = asyncio.Event(), asyncio.Event(), asyncio.Event()
+        blocked = []
+        try:
+            p = await sign_in(await browser.new_context(), org.service, stub, "alice")
+            p.set_default_timeout(6000)
+            await p.goto(org.service.base_url + "/desk")
+            await p.wait_for_selector("#plots svg")
+            await p.click(".rd-entry")
+
+            async def delay(route):
+                if B in route.request.url:
+                    blocked.append(route.request.url)
+                resp = await route.fetch()
+                if "frame=4h" in route.request.url and not waiting.is_set():
+                    waiting.set()
+                    await hold.wait()
+                    await route.fulfill(response=resp)
+                    released.set()
+                else:
+                    await route.fulfill(response=resp)
+
+            await p.route("**/bars?*", delay)
+            await p.get_by_text("扫描自选", exact=True).click()
+            await asyncio.wait_for(waiting.wait(), timeout=6)
+            await p.get_by_text("停止扫描", exact=True).click()
+            hold.set()
+            await asyncio.wait_for(released.wait(), timeout=6)
+            assert "已停止" in await p.inner_text("#rdStatus")
+            await p.select_option("#rdWindow", "16")
+            await p.get_by_text("扫描自选", exact=True).click()
+            await p.wait_for_selector(".rd-row")
+            assert "无历史或分析权限" in await p.inner_text("#rdList")
+            assert not blocked
+            await p.click("#close")
+            await p.wait_for_selector("#radarScreen", state="detached")
+        finally:
+            hold.set()
             await browser.close()

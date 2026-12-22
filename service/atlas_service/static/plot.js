@@ -63,6 +63,7 @@ function nav() {
 }
 async function openSymbol(item, frames = S.frames, line = false, blind = null) {
   if (!item) return;
+  RadarUI.reset();
   ConfluenceUI.reset();
   S.cursorEnd = null;
   disconnect();
@@ -154,6 +155,7 @@ function controls() {
   buttons($("ribbon"), [
     ["解读", () => panel("图表解读", $("evidence").innerHTML)],
     ConfluenceUI.eligible() && ["多周期共振", ConfluenceUI.open, "cf-entry"],
+    !replay && ["共振雷达", () => RadarUI.open(), "rd-entry"],
     !replay &&
       can("bars") &&
       can("derive") && ["信号复盘", SignalReview.open, "review-entry"],

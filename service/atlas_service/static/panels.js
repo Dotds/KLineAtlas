@@ -617,6 +617,15 @@ async function scanPanel() {
           }
         },
       ],
+      [
+        "共振雷达",
+        () => {
+          const group = $("sg").value;
+          guard(cancelScan);
+          RadarUI.open(group);
+        },
+        "cf-secondary",
+      ],
       ["取消任务", cancelScan],
       ["开始扫描", () => scan(read()), "primary"],
     ],

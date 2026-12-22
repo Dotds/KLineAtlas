@@ -146,7 +146,7 @@ dialog.addEventListener("cancel", () => {
   dirty = false;
 });
 dialog.addEventListener("input", (e) => {
-  if (!e.target.closest("#reviewScreen")) dirty = true;
+  if (!e.target.closest("#reviewScreen, #radarScreen")) dirty = true;
 });
 window.addEventListener("beforeunload", (e) => {
   if ((dirty || changing) && !S.locked) {
@@ -314,6 +314,7 @@ async function refresh() {
   $("sync").textContent = "已同步 · " + data.total + " 只";
 }
 function wipe() {
+  RadarUI.reset();
   ConfluenceUI.reset();
   S.cursorEnd = null;
   disconnect();
@@ -364,6 +365,7 @@ async function sync() {
     if (!S.blind) {
       const c = await api("me/changes?since=" + S.rev);
       if (c.refresh && !changing) {
+        if ($("radarScreen")) RadarUI.changed();
         if (dialog.open) {
           $("sync").textContent = "其他设备已更改";
           if (!$("warning")) tip("其他设备已更改，保存前请核对");
