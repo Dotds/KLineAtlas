@@ -18,7 +18,7 @@ for name in [
     "LICENSE",
 ]:
     copyfile(root / name, out / name)
-for name in ["tools.js", "desk.css", "review.js", "review-ui.js"]:
+for name in ["tools.js", "desk.css", "review.js", "review-ui.js", "confluence.js", "confluence-ui.js"]:
     copyfile(src / name, out / name)
 for name in ["local.js", "market.js", "trial.css"]:
     copyfile(root / "preview" / name, out / name)

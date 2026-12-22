@@ -314,6 +314,8 @@ async function refresh() {
   $("sync").textContent = "已同步 · " + data.total + " 只";
 }
 function wipe() {
+  ConfluenceUI.reset();
+  S.cursorEnd = null;
   disconnect();
   S.epoch++;
   S.scan++;

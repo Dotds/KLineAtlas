@@ -106,6 +106,8 @@ async def test_mobile_workspace(org, stub):
             await p.wait_for_selector("#plots svg")
             assert not await p.is_visible("#watch")
             assert not await p.get_by_text("信号复盘", exact=True).count()
+            assert not await p.locator(".cf-entry, #cfLayer").count()
+            assert not await p.is_visible("#cfBrief")
             assert not await p.locator("#evidence [data-side]").count()
             await p.get_by_text("锁定判断").click()
             await p.fill("#thought", "研究记录")
@@ -253,6 +255,101 @@ async def test_signal_review(org, stub):
             grant(org, org.alice_id, [])
             await p.wait_for_selector("#panel", state="hidden")
             await p.wait_for_selector("#reviewScreen", state="detached")
+            assert not errors
+        finally:
+            await browser.close()
+
+
+@pytest.mark.browser
+@pytest.mark.anyio
+async def test_confluence(org, stub):
+    from .test_watchlists import edit, read
+
+    grant(org, org.alice_id, [allow([A], ALL_ACTIONS)])
+    home = read(org.alice)["groups"][0]["id"]
+    edit(org.alice, {"op": "add", "list_ids": [home], "instrument_ids": [A]})
+    gap = False
+    seen = []
+
+    async def data(r, action, frame, before):
+        now = int(time.time() * 1000)
+        if action == "quote":
+            return {"price": 100, "clock": "trade", "quality": "snapshot", "t": now}
+        step = {"15m": 900000, "1h": 3600000, "4h": 14400000}[frame]
+        end = (before or now) // step * step
+        seen.append((frame, before))
+        rows = []
+        for i in range(210):
+            v = 100 + math.sin(i * 0.3) * 2
+            rows.append(
+                dict(
+                    t=end - (210 - i) * step,
+                    end=end - (209 - i) * step,
+                    o=v,
+                    h=v + 1,
+                    l=v - 1,
+                    c=v,
+                    v=10,
+                    closed=True,
+                )
+            )
+        return {"bars": rows, "quality": "gap" if gap and frame == "4h" else "ok"}
+
+    org.market.read = data
+    async with playwright_api.async_playwright() as pw:
+        browser = await pw.chromium.launch(args=["--no-sandbox"])
+        try:
+            ctx = await browser.new_context(viewport={"width": 360, "height": 800})
+            p = await sign_in(ctx, org.service, stub, "alice")
+            p.set_default_timeout(6000)
+            errors = []
+            p.on("pageerror", lambda e: errors.append(str(e)))
+            await p.goto(org.service.base_url + "/desk")
+            await p.wait_for_selector("#plots svg")
+            await p.click(".cf-entry")
+            await p.wait_for_selector(".cf-band")
+            assert "3周期支撑" in await p.inner_text("#cfBands")
+            assert "3周期压力" in await p.inner_text("#cfBands")
+            assert await p.locator("#panel").evaluate(
+                "el=>el.scrollWidth <= el.clientWidth + 1"
+            )
+            assert 0 < await p.locator("#cfLayer g").count() <= 2
+            await p.get_by_text("隐藏共振带", exact=True).click()
+            assert not await p.locator("#cfLayer").count()
+            await p.get_by_text("显示共振带", exact=True).click()
+            await p.locator(".cf-members button").first.click()
+            await p.wait_for_selector("#cfChart svg")
+            assert await p.locator(".cf-touch").count() == 2
+            assert "重合于" in await p.inner_text("#cfScreen")
+            await p.get_by_text("返回共振", exact=True).click()
+            await p.locator(".cf-cell").first.click()
+            await p.wait_for_selector("#cfChart svg")
+            assert await p.locator("#panel").evaluate(
+                "el=>el.scrollWidth <= el.clientWidth + 1"
+            )
+            await p.get_by_text("返回看盘", exact=True).click()
+            await p.focus("#plots")
+            await p.keyboard.press("ArrowLeft")
+            await p.click(".cf-entry")
+            await p.wait_for_selector("#cfBands .cf-band")
+            assert "历史截止" in await p.inner_text("#cfScreen")
+            assert len({f for f, t in seen if t}) == 3
+            assert len({t for _, t in seen if t}) == 1
+            gap = True
+            await p.get_by_text("重新核对", exact=True).click()
+            await p.wait_for_selector(".cf-status")
+            assert "共振标注已暂停" in await p.inner_text("#cfScreen")
+            assert not await p.locator("#cfLayer, .cf-band").count()
+            gap = False
+            await p.get_by_text("重新核对", exact=True).click()
+            await p.wait_for_selector(".cf-band")
+            await p.locator(".cf-cell").first.click()
+            await p.wait_for_selector("#cfChart svg")
+            grant(org, org.alice_id, [])
+            await p.wait_for_selector("#panel", state="hidden")
+            await p.wait_for_selector("#cfScreen", state="detached")
+            assert not await p.locator("#cfLayer").count()
+            assert not await p.is_visible("#cfBrief")
             assert not errors
         finally:
             await browser.close()

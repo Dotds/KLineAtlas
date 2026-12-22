@@ -891,3 +891,245 @@ dialog:has(#reviewPlot) footer .review-action {
     padding-block: 7px;
   }
 }
+
+/* Multi-frame price evidence */
+.cf-entry,
+.cf-secondary {
+  color: var(--blue);
+  background: #eef4ff;
+}
+#cfBrief {
+  width: 100%;
+  display: grid;
+  text-align: left;
+  gap: 10px;
+  margin: 12px 0;
+  padding: 12px;
+  background: linear-gradient(130deg, #f4f8ff, #fff);
+  border: 1px solid #d8e5fc;
+  border-radius: 11px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}
+#cfBrief:hover,
+.cf-band:hover {
+  border-color: #a7c4f9;
+}
+.cf-heading,
+.cf-original,
+.cf-status,
+.cf-members,
+.cf-touch,
+.cf-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.cf-heading span,
+.cf-original span,
+.cf-note,
+.cf-hint,
+.cf-status span,
+.cf-members small,
+.cf-table small {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--soft);
+}
+.cf-heading b {
+  font-size: 15px;
+}
+.cf-heading strong {
+  font-size: 16px;
+}
+.cf-row {
+  gap: 2px 6px;
+}
+.cf-row em {
+  font: inherit;
+  font-size: 13px;
+}
+.cf-l {
+  color: #067866;
+}
+.cf-h {
+  color: #a55e05;
+}
+dialog:has(#cfScreen) {
+  width: min(700px, 96vw);
+  max-height: 92dvh;
+}
+#cfScreen h3 {
+  margin: 18px 0 6px;
+  font-size: 15px;
+}
+.cf-summary {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: 1.8fr 1fr 1fr;
+  padding: 14px;
+  border-radius: 11px;
+  margin-top: 12px;
+  background: #f4f7fd;
+}
+.cf-summary strong {
+  display: block;
+  font-size: 22px;
+  line-height: 1.3;
+}
+.cf-summary span {
+  font-size: 13px;
+  color: var(--soft);
+}
+.cf-summary div:first-child strong {
+  color: var(--blue);
+}
+.cf-table {
+  display: grid;
+  grid-template-columns: 1fr 1.35fr 1.35fr;
+  gap: 6px;
+  align-items: center;
+}
+.cf-table > span {
+  font-size: 13px;
+  padding-block: 4px;
+}
+.cf-table > div {
+  padding-block: 4px;
+}
+.cf-table small {
+  display: block;
+  line-height: 1.4;
+}
+.cf-table > :nth-child(3n + 2),
+.cf-table > :nth-child(3n + 3) {
+  text-align: center;
+}
+.cf-cell {
+  align-self: stretch;
+  white-space: normal;
+  line-height: 1.4;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  padding: 6px 4px;
+}
+.cf-cell.cf-l {
+  background: #ebf9f5;
+}
+.cf-cell.cf-h {
+  background: #fff6e9;
+}
+.cf-cell:hover,
+.cf-secondary:hover {
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+.cf-band {
+  margin-top: 9px;
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.cf-members {
+  margin-top: 6px;
+  justify-content: flex-end;
+}
+.cf-members small {
+  margin-right: auto;
+}
+.cf-explain {
+  padding: 15px 0 0;
+}
+.cf-explain summary {
+  color: var(--blue);
+  cursor: pointer;
+}
+.cf-explain p {
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--soft);
+}
+#content .cf-message {
+  margin-top: 14px;
+  background: #fff7ed;
+  color: #914e04;
+  padding: 15px;
+  border-radius: 10px;
+}
+.cf-touch,
+.cf-status {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+.cf-touch b {
+  text-align: center;
+  background: #eff4ff;
+  border-radius: 50%;
+  width: 25px;
+  line-height: 25px;
+  color: var(--blue);
+}
+.cf-touch strong {
+  margin-left: auto;
+}
+.cf-touch + .cf-hint {
+  margin-top: 10px;
+}
+.cf-original {
+  padding: 12px 0 8px;
+}
+#cfChart {
+  height: clamp(270px, 42dvh, 406px);
+  min-width: 0;
+  margin-top: 6px;
+}
+#cfChart svg {
+  display: block;
+  font:
+    11px -apple-system,
+    sans-serif;
+}
+@media (max-width: 520px) {
+  .cf-table {
+    grid-template-columns: 1fr 1.2fr 1.2fr;
+    gap: 5px;
+  }
+  .cf-table > span,
+  .cf-table small {
+    font-size: 12px;
+  }
+  .cf-cell {
+    font-size: 13px;
+  }
+  .cf-summary {
+    padding: 11px;
+  }
+  .cf-summary strong {
+    font-size: 18px;
+  }
+  .cf-band {
+    padding: 10px;
+  }
+  .cf-heading strong {
+    font-size: 14px;
+  }
+  .cf-band .cf-heading span {
+    font-size: 12px;
+  }
+  .cf-members small {
+    flex-basis: 100%;
+  }
+  .cf-members button {
+    flex: 1;
+    padding-inline: 4px;
+  }
+  dialog:has(#cfScreen) footer {
+    gap: 4px;
+  }
+  dialog:has(#cfScreen) footer button {
+    padding-inline: 7px;
+    font-size: 13px;
+  }
+}

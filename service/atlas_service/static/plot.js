@@ -63,6 +63,8 @@ function nav() {
 }
 async function openSymbol(item, frames = S.frames, line = false, blind = null) {
   if (!item) return;
+  ConfluenceUI.reset();
+  S.cursorEnd = null;
   disconnect();
   const id = ++S.epoch;
   S.current = item;
@@ -151,6 +153,7 @@ function controls() {
   );
   buttons($("ribbon"), [
     ["解读", () => panel("图表解读", $("evidence").innerHTML)],
+    ConfluenceUI.eligible() && ["多周期共振", ConfluenceUI.open, "cf-entry"],
     !replay &&
       can("bars") &&
       can("derive") && ["信号复盘", SignalReview.open, "review-entry"],
@@ -403,8 +406,10 @@ function render() {
   root.classList.toggle("multiple", S.panes.length > 1);
   root.replaceChildren(...S.panes.map(() => document.createElement("div")));
   $("info").textContent = "";
-  if (!p.rows.length || !can("bars"))
+  if (!p.rows.length || !can("bars")) {
+    ConfluenceUI.reset();
     $("evidence").textContent = "暂无可分析的历史";
+  }
   S.panes.forEach((pane, k) => {
     const el = root.children[k],
       rows =
@@ -451,8 +456,10 @@ function render() {
       el.setPointerCapture(e.pointerId);
     };
     el.onpointermove = (e) => {
-      if (e.buttons && !S.pen && Date.now() - pane.when > 200)
-        locate(rows[plot.at(e.offsetX)].t);
+      if (e.buttons && !S.pen && Date.now() - pane.when > 200) {
+        const touched = rows[plot.at(e.offsetX)];
+        locate(touched.t, touched.end);
+      }
     };
     el.onpointerup = (e) =>
       guard(async () => {
@@ -490,17 +497,18 @@ function render() {
             await load(p, true);
             if (first() === p) render();
           }
-        } else locate(row.t);
+        } else locate(row.t, row.end);
       });
   });
-  locate(S.cursor);
+  locate(S.cursor, S.cursorEnd);
   if (performance.now() - start > 120 && S.panes.length > 1) {
     S.slow = true;
     tip("绘制耗时较高，已降低刷新频率，可切回单图");
   }
 }
-function locate(t) {
+function locate(t, end) {
   S.cursor = t;
+  S.cursorEnd = t == null ? null : (end ?? null);
   S.panes.forEach((pane, k) => {
     const { plot, rows, result, ind, derived, study } = pane.display || {},
       el = $("plots").children[k];
@@ -512,6 +520,7 @@ function locate(t) {
       (k || S.panes.length > 1 ? choices[pane.frame] + "  " : "") +
       (!r ? "空档" : S.panes.length > 1 ? fmt(r.c) + " " + barVersion(r) : "");
     if (k) return;
+    ConfluenceUI.follow(r);
     if (!r) {
       $("info").textContent = "当前时段没有可核对的柱";
       $("evidence").textContent = "请选择有行情的时段";

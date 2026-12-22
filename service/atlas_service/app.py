@@ -733,7 +733,7 @@ async def asset(request):
     name=request.path_params["asset"]
     if name in ("chart.js","studies.js","engine.js"):
         path=STATIC.parents[2]/name
-    elif name in ("desk.js","desk.css","tools.js","panels.js","plot.js","review.js","review-ui.js"):
+    elif name in ("desk.js","desk.css","tools.js","panels.js","plot.js","review.js","review-ui.js","confluence.js","confluence-ui.js"):
         path=STATIC/name
     else:return Response(status_code=404)
     return Response(path.read_bytes(),media_type="text/css" if name.endswith(".css") else "text/javascript")
