@@ -1,5 +1,14 @@
 # 烛图交付记录
 
+## 工作台 0.10.0-alpha.3 · 信号复盘
+
+[需求和验收](preview/ROADMAP.md) · [复盘口径](preview/README.md) · [静态站点](preview/KLineAtlas-Desk.zip) · [校验值](preview/SHA256SUMS) · [计算与快照测试](review.test.mjs)
+
+- 工作台使用 [review.js](service/atlas_service/static/review.js) 按确认区域评估已收盘数据，[review-ui.js](service/atlas_service/static/review-ui.js) 提供统计、过滤、逐根回看和档案复核。两端共用逻辑。主图 K 线与复盘横轴使用设备本地时间，原独立单页保持原有时间口径。
+- [账户提醒进程](service/atlas_service/alerts.py)与[个人适配器](preview/local.js)为新触发的突破、跌破消息附上区域证据。无需数据库迁移。原消息缺少证据时只读，归档修订不会静默替换旧记录。
+- 个人站静态包共 18 个文件，已对照待部署目录逐文件复核。账户部署须同时更新工作台、服务进程与提醒进程。回滚使用 [Alpha.2 提交](https://github.com/Dotds/KLineAtlas/tree/8a97bc70957d1797e5cc552d0affc57b7176357c)。
+- 账户自动化见 [浏览器用例](service/tests/test_desk.py) 和 [收件箱隔离用例](service/tests/test_research.py)。真实行情浏览器预览使用 BTCUSDT 15 分钟，复核了完整样本数、筛选分母、回看起点和首次失效位置。未将用户资料或行情快照加入 Git。
+
 ## 工作台 0.10.0-alpha.2 · 个人体验
 
 [需求与验收](preview/ROADMAP.md) · [使用与验证](preview/README.md) · [静态包](preview/KLineAtlas-Desk.zip) · [校验清单](preview/SHA256SUMS) · [打包脚本](preview/pack.py)

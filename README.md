@@ -1,6 +1,8 @@
 # 烛图 · KLineAtlas
 
-**看盘工作台 0.10.0-alpha.2 · 个人体验**　[下载独立部署包](https://github.com/Dotds/KLineAtlas/raw/refs/heads/feat/account-workspace/preview/KLineAtlas-Desk.zip) · [快速启动与数据口径](preview/README.md) · [本轮需求及后续迭代](preview/ROADMAP.md)
+**看盘工作台 0.10.0-alpha.3 · 个人体验**　[下载独立部署包](https://github.com/Dotds/KLineAtlas/raw/refs/heads/feat/account-workspace/preview/KLineAtlas-Desk.zip) · [快速启动与数据口径](preview/README.md) · [本轮需求及后续迭代](preview/ROADMAP.md)
+
+新增「信号复盘」。在主图下方选择信号方向和量比，再点「回看确认」，可以逐根检验之后 10 根收盘柱并直接定位首次失效。当前查看时点和每次统计使用的数据版本均可核对。仅完整观察窗进入分母，统计描述历史结构，不能直接换算为收益。
 
 将 ZIP 解压到独立目录，通过本机 HTTP 或 HTTPS 使用。自选支持中文搜索、方向键切换和币安永续 24 小时涨跌排序。「解读」展示当前查看时点的最近有效支撑和压力。在最新行情点「设提醒」，核对目标价后保存。个人体验站仅在当前浏览器保存资料，后台或关页不会提醒。
 
