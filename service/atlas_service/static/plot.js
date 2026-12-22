@@ -23,6 +23,7 @@ const qualities = {
   ok: "已核对",
 };
 const first = () => S.panes[0];
+const axisTime = (t) => localDate(t).replace("T", " ");
 const device = () => (mobile() ? "mobile" : "desktop");
 const layoutPath = () => "me/settings/layout?device=" + device();
 const drawingPath = () =>
@@ -150,6 +151,9 @@ function controls() {
   );
   buttons($("ribbon"), [
     ["解读", () => panel("图表解读", $("evidence").innerHTML)],
+    !replay &&
+      can("bars") &&
+      can("derive") && ["信号复盘", SignalReview.open, "review-entry"],
     ["最新", latest],
     !replay && ["更早", older],
     [
@@ -421,6 +425,7 @@ function render() {
     });
     const auto = derived && S.auto;
     const plot = AtlasChart.draw({
+      timeLabel: axisTime,
       rows,
       result,
       width: el.clientWidth,

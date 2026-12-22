@@ -524,6 +524,7 @@ async function archive() {
         mode === "现行记录"
           ? [...versions.values()].filter((x) => x.data)
           : filtered.filter((x) => mode === "当时记录" || mode === x.status);
+      const modeDate = $("asOf").value;
       $("log").innerHTML =
         result
           .reverse()
@@ -536,9 +537,38 @@ async function archive() {
               " · " +
               time(x.at) +
               "</h3>" +
-              (x.data ? evidence(x.data) : "原信号已撤回 · " + time(x.t)),
+              (x.data ? evidence(x.data) : "原信号已撤回 · " + time(x.t)) +
+              (AtlasReview.direction(x.data?.kind) && !modeDate
+                ? '<div class="archive-review"></div>'
+                : ""),
           )
           .join("") || "没有符合条件的记录";
+      const hits = result.filter((x) => AtlasReview.direction(x.data?.kind));
+      $("log")
+        .querySelectorAll(".archive-review")
+        .forEach((host, i) => {
+          const x = hits[i];
+          host.append(
+            btn(
+              "回看确认",
+              () =>
+                SignalReview.stored(
+                  S.current.id,
+                  first().frame,
+                  x.data,
+                  "档案 v" + x.revision + " · ",
+                  async () => {
+                    await showHistory(false);
+                    if ($("history")) {
+                      $("history").value = mode;
+                      $("history").onchange();
+                    }
+                  },
+                ),
+              "review-action",
+            ),
+          );
+        });
     }
     $("history").onchange = $("asOf").onchange = filter;
     filter();
@@ -736,7 +766,7 @@ async function alertPanel(draft) {
           ]),
         ),
       ) +
-      '</select><input id="day" type="date"></div><div id="mail"></div>',
+      '</select><input id="inboxDay" type="date" aria-label="消息日期"></div><div id="mail"></div>',
     [
       [
         "保存提醒",
@@ -799,7 +829,8 @@ async function alertPanel(draft) {
     for (const m of messages.filter(
       (m) =>
         (!$("which").value || m.rule === $("which").value) &&
-        (!$("day").value || localDate(m.at).startsWith($("day").value)),
+        (!$("inboxDay").value ||
+          localDate(m.at).startsWith($("inboxDay").value)),
     )) {
       const row = document.createElement("div");
       row.className = "card";
@@ -820,10 +851,32 @@ async function alertPanel(draft) {
             mailbox();
           }),
         );
+      if (AtlasReview.direction(m.mode)) {
+        const proofs = m.sample.signals || [];
+        if (!proofs.length)
+          row.append(document.createTextNode(" · 旧记录缺少区域证据"));
+        for (const [index, proof] of proofs.entries()) {
+          if (proof.kind !== m.mode || proof.t !== m.sample.t) continue;
+          row.append(
+            btn(
+              "回看确认" + (proofs.length > 1 ? " " + (index + 1) : ""),
+              () =>
+                SignalReview.stored(
+                  m.instrument || m.symbol,
+                  m.frame,
+                  proof,
+                  "提醒 · " + time(m.at) + " · ",
+                  alertPanel,
+                ),
+              "review-action",
+            ),
+          );
+        }
+      }
       $("mail").append(row);
     }
   }
-  $("day").onchange = $("which").onchange = mailbox;
+  $("inboxDay").onchange = $("which").onchange = mailbox;
   mailbox();
 }
 function startReplay() {
@@ -961,6 +1014,9 @@ async function notesPanel() {
     "复盘日历",
     '<div class="row"><input id="date" type="date"><input id="word" placeholder="品种或标签"></div><div id="notes"></div>',
     [
+      !S.blind &&
+        can("bars") &&
+        can("derive") && ["信号复盘", SignalReview.open, "review-action"],
       [
         "导出文字",
         () =>

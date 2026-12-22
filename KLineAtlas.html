@@ -1213,7 +1213,7 @@ globalThis.AtlasChart=(()=>{
     return ['l','h'].map(side=>result.zones.filter(z=>z.side===side)
       .sort((a,b)=>Math.abs(a.low+a.high-2*close)-Math.abs(b.low+b.high-2*close))[0]);
   }
-  function draw({rows,result,focus,width,height,limit=64,line=false,format=fmt,visible=[true,true,true,true,true],study,mini=false}){
+  function draw({rows,result,focus,width,height,limit=64,line=false,format=fmt,timeLabel=iso,visible=[true,true,true,true,true],study,mini=false}){
     const mask=mini?'mini'+(draw.seq=(draw.seq||0)+1):'priceArea';
     const S=AtlasStudies,info=study||S.inspect(rows,result,{line}),session=info.line;
     const W=Math.max(250,Math.round(width)),H=Math.max(250,Math.round(height)),small=W<520;
@@ -1275,7 +1275,7 @@ globalThis.AtlasChart=(()=>{
         ids.push([left+inner*f,t]);
       }
     }else for(let u=0;u<slots;u++){
-      const i=start+Math.round((end-start)*u/Math.max(1,slots-1)),s=iso(rows[i].t);
+      const i=start+Math.round((end-start)*u/Math.max(1,slots-1)),s=timeLabel(rows[i].t);
       const label=timed?s.slice(11):last.t-bars[0].t<604800000?s.slice(5,16):s.slice(2,10);
       ids.push([x(i),label]);
     }
@@ -1408,7 +1408,7 @@ globalThis.AtlasChart=(()=>{
       if(i<start||i>end)return '';
       const a=x(i),v=y(rows[i].c);
       const guideStyle='stroke-dasharray="3 3"';
-      const label=line?session.clock(i):iso(rows[i].t).slice(5);
+      const label=line?session.clock(i):timeLabel(rows[i].t).slice(5);
       const sz=line?52:96,mid=clamp(a,left+sz/2,right-sz/2);
       return path(a,top,a,vBase,'#435573',guideStyle)+path(left,v,right,v,'#435573',guideStyle)+
         dot(i,rows[i].c,blue,4)+box(mid-sz/2,H-23,sz,21,'#233554',4)+text(mid,H-8,label,'white','middle')+

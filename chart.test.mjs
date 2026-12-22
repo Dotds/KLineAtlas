@@ -74,3 +74,12 @@ test('wide, compact and multi-panel candles always fill both directions, includi
     assert.ok(bodies.every(m=>m[1]===m[2]));
   }
 });
+
+test('workspace clock labels are consistent across axis and crosshair without changing candle timestamps',()=>{
+  const rows=source.slice(0,5),before=JSON.stringify(rows);
+  const chart=view(rows,{timeLabel:()=> '2026-12-22 02:57'});
+  assert.match(chart.svg,/>02:57</);
+  assert.match(chart.guide(3),/12-22 02:57/);
+  assert.equal(JSON.stringify(rows),before);
+  assert.doesNotMatch(view(rows).guide(3),/12-22 02:57/);
+});

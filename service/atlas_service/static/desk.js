@@ -145,7 +145,9 @@ dialog.addEventListener("cancel", () => {
   modalID++;
   dirty = false;
 });
-dialog.addEventListener("input", () => (dirty = true));
+dialog.addEventListener("input", (e) => {
+  if (!e.target.closest("#reviewScreen")) dirty = true;
+});
 window.addEventListener("beforeunload", (e) => {
   if ((dirty || changing) && !S.locked) {
     e.preventDefault();

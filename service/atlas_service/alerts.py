@@ -182,12 +182,13 @@ async def observe(db, provider, rule, r):
     if rule["_state"].get("t") == rows[-1]["t"]:
         return {"t": rows[-1]["t"], "match": False}
     events = await compute(rows, r["tick"])
-    return {
-        "t": rows[-1]["t"],
-        "match": any(
-            e["i"] == len(rows) - 1 and e["kind"] == rule["mode"] for e in events
-        ),
-    }
+    matches = [
+        e for e in events if e["i"] == len(rows) - 1 and e["kind"] == rule["mode"]
+    ]
+    sample = {"t": rows[-1]["t"], "match": bool(matches)}
+    if matches and rule["mode"] in ("up", "down"):
+        sample["signals"] = matches
+    return sample
 
 
 async def cycle(db, provider, key):

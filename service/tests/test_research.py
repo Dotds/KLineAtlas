@@ -189,3 +189,65 @@ def test_export_and_withdraw(org, stub):
         maintenance.cleanup(conn)
     assert org.service.scalar("SELECT count(*) FROM atlas.private_objects") == 0
     assert login(c, stub, "alice").status_code == 403
+
+
+def test_breakout_alert_retains_private_confirmation_evidence(org):
+    grant(
+        org,
+        org.alice_id,
+        [dict(allow(["ALL"], ALL_ACTIONS), provider="binance", market="perp")],
+    )
+    rule = dict(
+        instrument="i_binance_BTCUSDT",
+        mode="up",
+        frame="1m",
+        repeat=False,
+        cooldown=10,
+        zone="Asia/Shanghai",
+        quiet=[22, 7],
+    )
+    c = org.alice
+    key = write(c, "POST", P + "alerts", rule).json()["id"]
+    end = (int(time.time()) // 60) * 60000
+    rows = []
+    for i in range(172):
+        t = end - (172 - i) * 60000
+        price = 100 + math.sin(i * 0.3) * 2 if i < 171 else 108
+        rows.append(
+            dict(
+                t=t,
+                end=t + 60000,
+                closed=True,
+                o=price,
+                h=price + 1,
+                l=price - 1,
+                c=price,
+                v=10,
+            )
+        )
+    samples = iter([rows[:-1], rows])
+
+    async def candles(*args):
+        return {"bars": next(samples), "quality": "ok"}
+
+    org.market.read = candles
+
+    async def run():
+        pool = create_pool(org.service.app_url)
+        await pool.open()
+        try:
+            for _ in range(2):
+                await alerts.tick(pool, org.market, "test-site")
+        finally:
+            await pool.close()
+
+    asyncio.run(run())
+    msg = c.get(P + "inbox").json()["messages"][0]
+    assert msg["rule"] == key
+    proof = msg["sample"]["signals"][0]
+    assert proof["kind"] == "up" and proof["confirmed"] == end
+    assert proof["low"] < proof["high"] < proof["c"]
+    assert proof["a"] < proof["b"] < proof["t"] and proof["ratio"] == 1
+    assert not org.dave.get(P + "inbox").json()["messages"]
+    grant(org, org.alice_id, [])
+    assert not c.get(P + "inbox").json()["messages"]

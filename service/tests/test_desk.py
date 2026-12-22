@@ -105,6 +105,7 @@ async def test_mobile_workspace(org, stub):
             await p.get_by_text("开始", exact=True).click()
             await p.wait_for_selector("#plots svg")
             assert not await p.is_visible("#watch")
+            assert not await p.get_by_text("信号复盘", exact=True).count()
             assert not await p.locator("#evidence [data-side]").count()
             await p.get_by_text("锁定判断").click()
             await p.fill("#thought", "研究记录")
@@ -191,6 +192,67 @@ async def test_manage_and_private_panels(org, stub):
             await p.fill("#target", "10.00")
             await button("保存提醒")
             await p.wait_for_selector("#rules .cell")
+            assert not errors
+        finally:
+            await browser.close()
+
+
+@pytest.mark.browser
+@pytest.mark.anyio
+async def test_signal_review(org, stub):
+    from .test_research import setup
+    from .test_watchlists import edit, read
+
+    rows = setup(org)
+    for i, row in enumerate(rows):
+        v = 100 + math.sin(i * 0.3) * 2 if i < 171 else (108 if i < 176 else 93)
+        row.update(o=v, h=v + 1, l=v - 1, c=v, v=60 if i == 171 else 10)
+    home = read(org.alice)["groups"][0]["id"]
+    edit(org.alice, {"op": "add", "list_ids": [home], "instrument_ids": [A]})
+    async with playwright_api.async_playwright() as pw:
+        browser = await pw.chromium.launch(args=["--no-sandbox"])
+        try:
+            ctx = await browser.new_context(viewport={"width": 360, "height": 800})
+            p = await sign_in(ctx, org.service, stub, "alice")
+            p.set_default_timeout(5500)
+            errors = []
+            p.on("pageerror", lambda e: errors.append(str(e)))
+            await p.goto(org.service.base_url + "/desk")
+            await p.wait_for_selector("#plots svg")
+            await p.click(".review-entry")
+            await p.select_option("#reviewSide", "up")
+            await p.check("#reviewVolume")
+            await p.wait_for_selector("#reviewList article")
+            assert "0.0%" in await p.inner_text("#reviewStats")
+            assert "第 5 根失效" in await p.inner_text("#reviewList")
+            assert await p.locator("#panel").evaluate(
+                "el=>el.scrollWidth <= el.clientWidth + 1"
+            )
+            await p.select_option("#reviewState", "held")
+            assert "0.0%" in await p.inner_text("#reviewStats")
+            assert not await p.locator("#reviewList article").count()
+            await p.select_option("#reviewState", "all")
+            await p.locator("#reviewList .review-action").first.click()
+            await p.wait_for_selector("#reviewPlot svg")
+            assert "确认柱" in await p.inner_text("#reviewStep")
+            assert "已失效" not in await p.inner_text("#reviewStep")
+            await p.get_by_text("下一根", exact=True).click()
+            assert "第 1 / 10 根" in await p.inner_text("#reviewStep")
+            await p.locator("#reviewRange").press("End")
+            assert "第 5 根已失效" in await p.inner_text("#reviewStep")
+            await p.get_by_text("返回明细", exact=True).click()
+            assert await p.is_checked("#reviewVolume")
+            assert await p.input_value("#reviewSide") == "up"
+            await p.click("#close")
+            await p.set_viewport_size({"width": 1280, "height": 840})
+            await p.get_by_text("档案", exact=True).click()
+            await p.get_by_text("核对并归档", exact=True).click()
+            await p.locator(".archive-review button").first.click()
+            await p.wait_for_selector("#reviewPlot svg")
+            assert "档案 v1" in await p.inner_text("#reviewScreen")
+            grant(org, org.alice_id, [])
+            await p.wait_for_selector("#panel", state="hidden")
+            await p.wait_for_selector("#reviewScreen", state="detached")
             assert not errors
         finally:
             await browser.close()
