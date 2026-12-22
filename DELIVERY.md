@@ -1,5 +1,14 @@
 # 烛图交付记录
 
+## 工作台 0.10.0-alpha.5 · 自选共振雷达
+
+[产品范围](preview/ROADMAP.md) · [使用与边界](preview/README.md#自选共振雷达) · [独立部署包](preview/KLineAtlas-Desk.zip) · [校验清单](preview/SHA256SUMS)
+
+- [radar.js](service/atlas_service/static/radar.js) 共用上一版的已收盘区域算法，对照两次快照的同向合法报价及触点。[radar-ui.js](service/atlas_service/static/radar-ui.js) 处理分组、权限、限并发、筛选、前台变化记录和价格提醒草稿。沿用既有行情接口与账户授权，不新增数据库、定时服务或存储键。
+- [算法回归](radar.test.mjs) 9 项涵盖区间拆分、重复收盘、缺口恢复、股票非交易时段、提醒精度和三周期排序。[工作台浏览器测试](service/tests/test_desk.py) 覆盖 360 像素屏幕、撤权、迟到响应、无分析权限时不取数、提醒草稿和结果跳转。本轮本地通过 121 项账户测试、96 项 Node 测试与 12 项个人版 Python 测试。
+- 个人工作台浏览器实测扫描初始 14 个合约，检查了近价及三周期筛选，并核对 BTCUSDT 和 MONUSDT 的预填方向与精度，未保存规则。数据只反映验收时的连通性。分发包共 22 个文件，逐文件与站点输出比对。回滚可从 [Alpha.4](https://github.com/Dotds/KLineAtlas/tree/a3234972b3295780673502d42e88be8b55468562) 重建，保留同源与访问范围。
+- 发布个人工作台不代表正式账户环境已上线。正式部署仍需核验身份服务和行情许可，服务端共振订阅另列后续版本。
+
 ## 工作台 0.10.0-alpha.4 · 多周期共振
 
 [需求与验收](preview/ROADMAP.md) · [使用说明](preview/README.md#多周期共振) · [部署包](preview/KLineAtlas-Desk.zip) · [校验值](preview/SHA256SUMS)
