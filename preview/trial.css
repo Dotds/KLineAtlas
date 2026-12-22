@@ -82,3 +82,115 @@
     min-width: 98px;
   }
 }
+
+#day {
+  display: flex;
+  gap: 16px;
+  align-items: baseline;
+  font-size: 12px;
+  color: var(--soft);
+  padding: 4px 0 1px;
+  overflow: auto;
+  white-space: nowrap;
+  scrollbar-width: none;
+  flex-shrink: 0;
+}
+#day b {
+  font-size: 14px;
+}
+#day strong {
+  font-weight: 600;
+  color: var(--ink);
+}
+.up {
+  color: var(--up);
+}
+.down {
+  color: var(--down);
+}
+.flat {
+  color: var(--soft);
+}
+#watch .ranking {
+  font-size: 12px;
+  color: var(--soft);
+  margin-bottom: 2px;
+}
+#dayOrder {
+  border: none;
+  text-align: right;
+  margin-left: auto;
+  color: var(--blue);
+  font-size: 13px;
+  min-height: 32px;
+  padding: 3px;
+  max-width: 116px;
+}
+#breadth {
+  display: flex;
+  font-size: 12px;
+  justify-content: space-between;
+  padding: 4px 3px 9px;
+  border-bottom: 1px solid var(--line);
+  color: var(--soft);
+}
+#watch .stock {
+  gap: 4px;
+  padding: 10px 6px;
+}
+#watch .stock strong {
+  font-size: 14px;
+}
+#watch .stock .movement {
+  min-width: 0;
+  flex-shrink: 0;
+  font-size: 14px;
+}
+#watch .stock .movement small {
+  font-weight: 600;
+  padding: 1px 5px;
+  margin: 1px 0 0 auto;
+  border-radius: 4px;
+  width: max-content;
+  color: inherit;
+}
+#watch .movement.missing {
+  color: var(--soft);
+}
+#watch .movement.up small {
+  background: #fff0f0;
+}
+#watch .movement.down small {
+  background: #e4f8f2;
+}
+@media (min-width: 761px) {
+  #watch .filter input {
+    min-height: 34px;
+  }
+  #watch .stock strong {
+    font-size: clamp(12px, 1vw, 14px);
+  }
+  #watch .stock .movement {
+    font-size: clamp(12px, 1vw, 14px);
+  }
+}
+@media (max-width: 760px) {
+  #day {
+    gap: 10px;
+    padding: 1px 0;
+    font-size: 12px;
+  }
+  #day b {
+    font-size: 13px;
+  }
+  #dayOrder {
+    min-height: 38px;
+  }
+  #watch .stock {
+    padding: 12px 10px;
+  }
+  #watch .stock strong,
+  #watch .stock .movement {
+    font-size: 16px;
+  }
+}

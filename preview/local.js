@@ -786,8 +786,8 @@ globalThis.Trial = (() => {
   }
   function profile() {
     panel(
-      "个人体验 · 当前浏览器",
-      '<div class="card tint"><strong>仅保存在这台设备</strong><p>自选、画线、提醒和笔记保存在当前浏览器。没有连接多人账户服务。清理站点数据会移除本机记录。</p></div><p>BTC、黄金和美股相关代码对应币安 USDT 永续合约。无法连接时保留空图，不替换行情。前台提醒依赖网络和当前页面。</p><p>先点「联动」对照多个周期，再用「画线」标记价位。进入「盲盘」后保存判断，再推进和揭晓。</p>',
+      "个人体验 · 0.10.0-alpha.2",
+      '<div class="card tint"><strong>仅保存在这台设备</strong><p>自选、画线、提醒和笔记保存在当前浏览器。没有连接多人账户服务。清理站点数据会移除本机记录。</p></div><p>BTC、黄金和美股相关代码对应币安 USDT 永续合约。无法连接时保留空图，不替换行情。前台提醒依赖网络和当前页面。</p><p>按 ↑ ↓ 切换筛选后的自选。涨跌幅来自合约 24 小时统计，更新时点可能与最新成交不同。鼠标停在榜单上时先固定顺序。</p><p>点「解读」查看关键位，回到「最新」可预填提醒。先核对触发价，再点保存。盲盘期间会暂停行情与提醒。</p>',
       [
         ["导入 CSV", importFile],
         [
@@ -802,6 +802,7 @@ globalThis.Trial = (() => {
     );
   }
   function connection(p, blind) {
+    document.dispatchEvent(new Event("atlas-trade"));
     const el = $("connection");
     el.hidden = !!blind || p.status !== "offline" || p.rows.length > 0;
     if (el.hidden) return;
@@ -821,6 +822,7 @@ globalThis.Trial = (() => {
       profile();
     };
     $("localImport").onclick = importFile;
+    TrialMarket.install(request);
     window.atlasApi = async (method, url, b, h) => {
       try {
         return Response.json(await handle(method, url, b, h));

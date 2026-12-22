@@ -1,8 +1,8 @@
 """Build a private, browser-only trial from the account workspace. No server credentials."""
 
+import sys
 from pathlib import Path
 from shutil import copyfile
-import sys
 
 root = Path(__file__).resolve().parents[1]
 src = root / "service/atlas_service/static"
@@ -20,7 +20,7 @@ for name in [
     copyfile(root / name, out / name)
 for name in ["tools.js", "desk.css"]:
     copyfile(src / name, out / name)
-for name in ["local.js", "trial.css"]:
+for name in ["local.js", "market.js", "trial.css"]:
     copyfile(root / "preview" / name, out / name)
 
 
@@ -49,11 +49,22 @@ patch(
         ('href="/" id="user"', 'href="#profile" id="user"'),
         (
             '<script src="/static/account.js"></script>',
-            '<link rel="stylesheet" href="./trial.css"><script src="./instruments.js"></script><script src="./feeds.js"></script><script src="./perps.js"></script><script src="./local.js"></script>',
+            '<link rel="stylesheet" href="./trial.css"><script src="./instruments.js"></script><script src="./feeds.js"></script><script src="./perps.js"></script><script src="./market.js"></script><script src="./local.js"></script>',
         ),
         (
             '<div id="origin"></div>',
-            '<div id="origin"></div><div id="connection" hidden></div>',
+            '<div id="origin"></div><div id="day" hidden></div><div id="connection" hidden></div>',
+        ),
+        (
+            '<div id="items"></div>',
+            (
+                '<div class="row ranking"><span>自选 · 24h</span><select id="dayOrder" aria-label="自选排序">'
+                '<option value="original">自选顺序</option><option value="gainers">涨幅优先</option>'
+                '<option value="losers">跌幅优先</option></select></div>'
+                '<div id="breadth" hidden><span class="up">涨 <b id="count-up"></b></span>'
+                '<span>平 <b id="count-flat"></b></span><span class="down">跌 <b id="count-down"></b></span>'
+                '<span>待核 <b id="count-missing"></b></span></div><div id="items"></div>'
+            ),
         ),
     ],
 )
@@ -119,6 +130,8 @@ panels = (
         "分组、画线和复盘仅保存在此浏览器。",
     )
     .replace("guard(init);", "Trial.install();guard(init);")
+    .replace("  setInterval(() => guard(quoteList), 12000);", "")
+    .replace("  guard(quoteList);", "")
     .replace("if (x) await openSymbol(x);", "if (x) await openSymbol(x);")
     .replace("  setInterval(sync, 2500);", "  setInterval(sync, 3000);")
     .replace(
@@ -126,4 +139,5 @@ panels = (
         "  setInterval(() => guard(update), 12000);",
     )
 )
+assert "guard(quoteList)" not in panels and "Trial.install()" in panels
 (out / "panels.js").write_text(panels)
