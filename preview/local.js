@@ -598,12 +598,28 @@ globalThis.Trial = (() => {
     if (path === "me/alerts") {
       if (get)
         return {
-          rules: d.alerts.map((a) => ({ ...a, allowed: !!obj(a.instrument) })),
+          rules: d.alerts.map((a) => {
+            const entry = prior.get(a.id);
+            const last = entry?.revision === a.revision ? entry : null;
+            return {
+              ...a,
+              allowed: !!obj(a.instrument),
+              ...(a.mode === "confluence"
+                ? {
+                    check: {
+                      end: last?.base?.end ?? null,
+                      pending: !!last?.pending,
+                    },
+                  }
+                : {}),
+            };
+          }),
         };
       if (b.id) {
         const a = d.alerts.find((a) => a.id === b.id);
         if (!a) fail("规则不存在");
         check(a.revision, h);
+        prior.delete(a.id);
         if (method === "DELETE") d.alerts.splice(d.alerts.indexOf(a), 1);
         else {
           a.revision++;
@@ -617,6 +633,13 @@ globalThis.Trial = (() => {
           b.quiet.some((x) => x < 0 || x > 23)
         )
           fail("请检查品种、冷却时间与静默时段");
+        if (
+          b.mode === "confluence" &&
+          (!AtlasSubscription.accepts(b) ||
+            obj(b.instrument)?.provider !== "binance" ||
+            obj(b.instrument)?.market !== "perp")
+        )
+          fail("请选择币安永续及有效的共振条件");
         if (
           "price" in b &&
           (!(b.price > 0) ||
@@ -652,17 +675,57 @@ globalThis.Trial = (() => {
     fail("此功能需要正式账户服务");
   }
   const prior = new Map();
-  let polling = false;
+  let polling = false,
+    generation = 0;
+  function forget() {
+    generation++;
+    prior.clear();
+  }
+  async function observe(a, old, seq) {
+    const U = AtlasSubscription,
+      C = AtlasConfluence,
+      ts = timeMS(),
+      cut = C.boundary("15m", ts);
+    if (ts < cut + U.grace || old?.base?.end >= cut || old?.retry > ts) return;
+    try {
+      const data = await Promise.all(
+        C.frames.map(async (f) => [
+          f,
+          await bars(a.instrument, f, C.boundary(f, cut)),
+        ]),
+      );
+      const current = U.observe(
+        obj(a.instrument),
+        Object.fromEntries(data),
+        cut,
+      );
+      return U.evaluate(a, old?.base, current);
+    } catch {
+      if (seq === generation && !S.blind && !document.hidden)
+        prior.set(a.id, {
+          revision: a.revision,
+          base: old?.base,
+          pending: true,
+          retry: timeMS() + 60000,
+        });
+    }
+  }
   async function poll() {
     if (polling || document.hidden || S.blind) return;
     polling = true;
+    const seq = generation;
     try {
       for (const a of read().alerts.filter((x) => x.enabled)) {
-        if (S.blind || document.hidden) break;
+        if (seq !== generation || S.blind || document.hidden) break;
         try {
-          const old = prior.get(a.id);
-          let sample, hit;
-          if ("price" in a) {
+          const entry = prior.get(a.id),
+            old = entry?.revision === a.revision ? entry : null;
+          let sample, hit, result;
+          if (a.mode === "confluence") {
+            result = await observe(a, old, seq);
+            if (!result) continue;
+            sample = result.sample;
+          } else if ("price" in a) {
             const t = await quote(a.instrument);
             if (t.quality === "stale") throw Error();
             sample = { price: t.price, t: t.t };
@@ -682,17 +745,16 @@ globalThis.Trial = (() => {
             hit = matching.length > 0;
             if (hit && AtlasReview.direction(a.mode)) sample.signals = matching;
           }
-          if (S.blind || document.hidden) break;
+          if (seq !== generation || S.blind || document.hidden) break;
           const at = timeMS();
-          prior.set(a.id, { ...sample, revision: a.revision, at });
-          if (
-            !old ||
-            !hit ||
-            old.revision !== a.revision ||
-            sample.t <= old.t ||
-            at - old.at > 45000
-          )
-            continue;
+          if (result) {
+            prior.set(a.id, { base: result.base, revision: a.revision });
+            if (!sample) continue;
+          } else {
+            prior.set(a.id, { ...sample, revision: a.revision, at });
+            if (!old || !hit || sample.t <= old.t || at - old.at > 45000)
+              continue;
+          }
           const d = read(),
             rule = d.alerts.find(
               (x) => x.id === a.id && x.revision === a.revision && x.enabled,
@@ -700,7 +762,10 @@ globalThis.Trial = (() => {
           if (
             !rule ||
             d.mail.some(
-              (m) => m.rule === a.id && at - m.at < a.cooldown * 60000,
+              (m) =>
+                m.rule === a.id &&
+                (at - m.at < a.cooldown * 60000 ||
+                  (result && m.sample?.t === sample.t)),
             )
           )
             continue;
@@ -709,7 +774,7 @@ globalThis.Trial = (() => {
               hour: "2-digit",
               hourCycle: "h23",
               timeZone: a.zone,
-            }).format(new Date());
+            }).format(new Date(at));
           d.mail.unshift({
             rule: a.id,
             id: uid(),
@@ -726,6 +791,8 @@ globalThis.Trial = (() => {
           if (!a.repeat) {
             rule.enabled = false;
             rule.revision++;
+            if (result)
+              prior.set(a.id, { base: result.base, revision: rule.revision });
           }
           write(d);
         } catch {
@@ -789,8 +856,8 @@ globalThis.Trial = (() => {
   }
   function profile() {
     panel(
-      "个人体验 · 0.10.0-alpha.5",
-      '<div class="card tint"><strong>仅保存在这台设备</strong><p>自选、画线、提醒和笔记保存在当前浏览器。没有连接多人账户服务。清理站点数据会移除本机记录。</p></div><p>BTC、黄金和美股相关代码对应币安 USDT 永续合约。无法连接时保留空图，不替换行情。前台提醒依赖网络和当前页面。</p><p>按 ↑ ↓ 切换筛选后的自选。涨跌幅来自合约 24 小时统计，更新时点可能与最新成交不同。鼠标停在榜单上时先固定顺序。</p><p>点「解读」查看关键位，回到「最新」可预填提醒。先核对触发价，再点保存。盲盘期间会暂停行情与提醒。</p><p>用「信号复盘」按区域核查突破、跌破。选择「回看确认」，拖动进度条逐根检查。只统计完整的 10 根收盘柱。</p><p>打开「多周期共振」，对照 15 分钟、1 小时、4 小时的支撑和压力。点价格区间可看两个触点。三周期数据不齐时暂停标注，CSV 与盲盘不参与。</p><p>「共振雷达」可扫描整个自选组，按收盘对比变化。前台跟踪在关闭面板后停止。展开某一行可核对来源、查看 K 线或预填价格提醒。</p>',
+      "个人体验 · 0.10.0-alpha.6",
+      '<div class="card tint"><strong>仅保存在这台设备</strong><p>自选、画线、提醒和笔记保存在当前浏览器。没有连接多人账户服务。清理站点数据会移除本机记录。</p></div><p>BTC、黄金和美股相关代码对应币安 USDT 永续合约。无法连接时保留空图，不替换行情。前台提醒依赖网络和当前页面。</p><p>按 ↑ ↓ 切换筛选后的自选。涨跌幅来自合约 24 小时统计，更新时点可能与最新成交不同。鼠标停在榜单上时先固定顺序。</p><p>点「解读」查看关键位，回到「最新」可预填提醒。先核对触发价，再点保存。盲盘期间会暂停行情与提醒。</p><p>用「信号复盘」按区域核查突破、跌破。选择「回看确认」，拖动进度条逐根检查。只统计完整的 10 根收盘柱。</p><p>打开「多周期共振」，对照 15 分钟、1 小时、4 小时的支撑和压力。点价格区间可看两个触点。三周期数据不齐时暂停标注，CSV 与盲盘不参与。</p><p>「共振雷达」可扫描整个自选组，按收盘对比变化。前台跟踪在关闭面板后停止。展开某一行可核对来源、查看 K 线或预填价格提醒。</p><p>点「订阅共振」并保存后，可关闭雷达继续前台核对。切到后台、进入盲盘或刷新后，恢复时从新基准开始。到「提醒」展开站内消息查看变化前后的周期与触点。</p>',
       [
         ["导入 CSV", importFile],
         [
@@ -805,6 +872,7 @@ globalThis.Trial = (() => {
     );
   }
   function connection(p, blind) {
+    if (blind) forget();
     document.dispatchEvent(new Event("atlas-trade"));
     const el = $("connection");
     el.hidden = !!blind || p.status !== "offline" || p.rows.length > 0;
@@ -843,7 +911,7 @@ globalThis.Trial = (() => {
       })
       .catch(() => {});
     setInterval(poll, 12000);
-    document.addEventListener("visibilitychange", () => prior.clear());
+    document.addEventListener("visibilitychange", forget);
   }
-  return { install, handle, Feed, profile, connection, importFile };
+  return { install, handle, Feed, profile, connection, importFile, poll };
 })();

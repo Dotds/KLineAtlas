@@ -611,3 +611,107 @@ async def test_radar_cancellation_and_scope(org, stub):
         finally:
             hold.set()
             await browser.close()
+
+
+@pytest.mark.browser
+@pytest.mark.anyio
+async def test_mobile_subscription_evidence(org, stub, monkeypatch):
+    from .test_subscription import BTC, E, PATH, fixture, permit
+    from .test_watchlists import edit, read
+    from atlas_service import alerts
+    from atlas_service.db import create_pool
+
+    permit(org)
+    home = read(org.alice)["groups"][0]["id"]
+    edit(org.alice, {"op": "add", "list_ids": [home], "instrument_ids": [BTC]})
+    clock = E + 10000
+
+    async def no_stream(row):
+        raise alerts.ProviderUnavailable("REST only in this test")
+
+    org.market.directory_entry = no_stream
+
+    async def data(r, action, frame, before):
+        now = int(time.time() * 1000)
+        if action == "quote":
+            return dict(price=100, t=now, clock="trade", quality="snapshot")
+        if before in (E, E + alerts.SPAN):
+            return fixture(frame, before)
+        step = {"15m": 900000, "1h": 3600000, "4h": 14400000}[frame]
+        offset = (before or now) // step * step - E
+        out = fixture(frame, E)
+        for bar in out["bars"]:
+            bar["t"] += offset
+            bar["end"] += offset
+        return out
+
+    org.market.read = data
+    async with playwright_api.async_playwright() as pw:
+        browser = await pw.chromium.launch(args=["--no-sandbox"])
+        try:
+            p = await sign_in(
+                await browser.new_context(viewport={"width": 360, "height": 780}),
+                org.service,
+                stub,
+                "alice",
+            )
+            p.set_default_timeout(7000)
+            errors = []
+            p.on("pageerror", lambda e: errors.append(str(e)))
+            await p.goto(org.service.base_url + "/desk")
+            await p.wait_for_selector("#plots svg")
+
+            async def button(label):
+                await p.get_by_role("button", name=label, exact=True).click()
+
+            await button("筛选")
+            await (
+                p.locator("#panel")
+                .get_by_role("button", name="共振雷达", exact=True)
+                .click()
+            )
+            await button("扫描自选")
+            await p.locator(".rd-row summary").first.click()
+            await button("订阅共振")
+            await p.wait_for_selector("#subFields")
+            assert await p.input_value("#instrument") == BTC
+            assert not await p.is_visible("#target")
+            assert await p.is_disabled("#tf")
+            assert not org.alice.get(PATH).json()["rules"]
+            await p.select_option("#mode", "up_price")
+            assert await p.is_visible("#target")
+            await p.select_option("#mode", "confluence")
+            await p.select_option("#subSide", "h")
+            await p.select_option("#subChange", "loss")
+            await button("保存提醒")
+            await p.wait_for_selector("#rules .cell")
+            assert "仅压力 · 减弱" in await p.inner_text("#rules")
+            await button("暂停")
+            await button("恢复")
+            await p.wait_for_selector("#rules .cell button:text('暂停')")
+            await p.click("#close")
+            monkeypatch.setattr(alerts, "now", lambda: clock)
+            pool = create_pool(org.service.app_url)
+            await pool.open()
+            try:
+                await alerts.tick(pool, org.market, "test-site")
+                clock += alerts.SPAN
+                await alerts.tick(pool, org.market, "test-site")
+            finally:
+                await pool.close()
+            await button("提醒")
+            await p.wait_for_selector(".sub-proof")
+            assert "压力减弱" in await p.inner_text(".sub-proof")
+            assert "已暂停" in await p.inner_text("#rules")
+            await p.locator(".sub-proof summary").first.click()
+            assert "触点" in await p.inner_text(".sub-proof")
+            assert await p.locator("#panel").evaluate(
+                "el=>el.scrollWidth<=el.clientWidth+1"
+            )
+            await button("标已读")
+            await p.wait_for_selector("#mail button:text('标已读')", state="detached")
+            await p.locator("#rules").get_by_text("删除").click()
+            await p.wait_for_selector("#rules .cell", state="detached")
+            assert not errors
+        finally:
+            await browser.close()

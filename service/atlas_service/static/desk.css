@@ -1358,3 +1358,90 @@ dialog:has(#radarScreen) {
     padding-inline: 8px;
   }
 }
+
+#subFields {
+  margin: 8px 0;
+  padding: 12px 14px;
+  background: #f3f7ff;
+  border: 1px solid #dce6fd;
+  border-radius: 12px;
+}
+#subFields > div {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+#subFields label {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  font-size: 13px;
+}
+#subFields select,
+#instrument,
+#which {
+  max-width: 100%;
+  min-width: 0;
+}
+#subHint,
+.sub-proof p {
+  font-size: 12px;
+  line-height: 1.65;
+  margin: 7px 0 0;
+  color: #526682;
+}
+#rules .cell > div {
+  flex: 1;
+  line-height: 1.6;
+}
+#rules .cell > button {
+  flex: none;
+}
+.sub-proof {
+  padding: 12px 0 6px;
+}
+.sub-proof details {
+  margin-top: 8px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.sub-proof summary {
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+}
+.sub-proof small {
+  display: block;
+  padding: 6px 0 0 17px;
+}
+.sub-support,
+.sub-resistance {
+  display: inline-block;
+  border-radius: 5px;
+  padding: 3px 6px;
+  font-size: 13px;
+}
+.sub-support {
+  color: #067866;
+  background: #e5f8f1;
+}
+.sub-resistance {
+  color: #985500;
+  background: #fff3de;
+}
+@media (max-width: 520px) {
+  dialog:has(#subFields) .row:has(#which) {
+    flex-wrap: wrap;
+  }
+  #which {
+    width: 100%;
+  }
+  #subFields {
+    padding: 9px;
+  }
+  #subFields > div {
+    gap: 6px;
+  }
+  #subFields select {
+    padding-inline: 5px;
+  }
+}

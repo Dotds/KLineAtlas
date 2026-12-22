@@ -2,6 +2,7 @@
 const types = {
   up_price: "成交价上穿",
   down_price: "成交价下穿",
+  confluence: "共振变化",
   ...AtlasEngine.titles,
 };
 const roles = {
@@ -753,7 +754,7 @@ async function alertPanel(draft) {
     throw Error("请先加入自选");
   panel(
     "提醒与收件箱",
-    '<p>以最新成交价或已收盘事件为准。需要服务端提醒进程在线。</p><div id="rules"></div><h3>新建提醒</h3><label>自选<select id="instrument">' +
+    '<p>以最新成交价或已收盘的结构变化为准。需要服务端提醒进程在线。</p><div id="rules"></div><h3>新建提醒</h3><label>自选<select id="instrument">' +
       options(
         Object.fromEntries(items.map((x) => [x.id, x.code])),
         S.current?.id,
@@ -762,7 +763,9 @@ async function alertPanel(draft) {
       options(types) +
       "</select>" +
       frameSelect() +
-      '</div><label>价格<input id="target" type="number" step="any"></label><label><input type="checkbox" id="repeat">重复提醒 · 冷却分钟<input type="number" id="cooldown" value="15"></label><label>静默起止小时<input type="number" id="from" value="22"><input type="number" id="to" value="7"></label><input id="zone" value="' +
+      "</div>" +
+      SubscriptionUI.fields() +
+      '<label id="priceLine">价格<input id="target" type="number" step="any"></label><label><input type="checkbox" id="repeat">重复提醒 · 冷却分钟<input type="number" id="cooldown" value="15"></label><label>静默起止小时<input type="number" id="from" value="22"><input type="number" id="to" value="7"></label><input id="zone" value="' +
       esc(Intl.DateTimeFormat().resolvedOptions().timeZone) +
       '"><h3>站内消息</h3><div class="row"><select id="which"><option value="">全部规则</option>' +
       options(
@@ -771,7 +774,8 @@ async function alertPanel(draft) {
             x.id,
             types[x.mode] +
               " · " +
-              (items.find((i) => i.id === x.instrument)?.code || "暂停"),
+              (items.find((i) => i.id === x.instrument)?.code || "暂停") +
+              (x.mode === "confluence" ? " · " + SubscriptionUI.label(x) : ""),
           ]),
         ),
       ) +
@@ -781,10 +785,21 @@ async function alertPanel(draft) {
         "保存提醒",
         async () => {
           const mode = $("mode").value;
+          const sub = mode === "confluence";
+          if (
+            sub &&
+            !SubscriptionUI.allowed(
+              items.find((x) => x.id === $("instrument").value),
+            )
+          )
+            throw Error($("subHint").textContent);
           await api("me/alerts", {
             instrument: $("instrument").value,
             mode,
-            frame: $("tf").value,
+            frame: sub ? "15m" : $("tf").value,
+            ...(sub
+              ? { side: $("subSide").value, change: $("subChange").value }
+              : {}),
             repeat: $("repeat").checked,
             cooldown: +$("cooldown").value,
             quiet: [+$("from").value, +$("to").value],
@@ -801,23 +816,30 @@ async function alertPanel(draft) {
     $("instrument").value = draft.id;
     $("mode").value = draft.mode;
     $("tf").value = draft.frame;
-    $("target").value = draft.target;
+    if (draft.target != null) $("target").value = draft.target;
     const context = document.createElement("p");
     context.className = "pill";
-    context.textContent = draft.label + " · 预填价格，核对后保存";
+    context.textContent =
+      draft.label +
+      (draft.mode === "confluence"
+        ? " · 核对订阅条件后保存"
+        : " · 预填价格，核对后保存");
     $("rules").after(context);
-    $("target").focus({ preventScroll: true });
-    $("target").scrollIntoView({ block: "center" });
+  }
+  SubscriptionUI.bind(items);
+  if (draft) {
+    const focus = $(draft.mode === "confluence" ? "subSide" : "target");
+    focus.focus({ preventScroll: true });
+    focus.scrollIntoView({ block: "center" });
   }
   for (const r of rules) {
     const row = document.createElement("div");
     row.className = "cell";
-    row.textContent =
-      (items.find((x) => x.id === r.instrument)?.code || "已移出") +
-      " · " +
-      types[r.mode] +
-      " " +
-      (r.price || r.frame);
+    const name = items.find((x) => x.id === r.instrument)?.code || "已移出";
+    if (r.mode === "confluence") row.append(SubscriptionUI.rule(r, name));
+    else
+      row.textContent =
+        name + " · " + types[r.mode] + " " + (r.price || r.frame);
     const toggle = async (remove) => {
       await api(
         "me/alerts",
@@ -852,6 +874,8 @@ async function alertPanel(draft) {
         m.quiet ? "静默" : "",
         m.read ? "已读" : "未读",
       ].join(" · ");
+      if (m.mode === "confluence" && m.sample.changes)
+        row.append(SubscriptionUI.evidence(m.sample));
       if (!m.read)
         row.append(
           btn("标已读", async () => {

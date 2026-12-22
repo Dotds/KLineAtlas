@@ -2,6 +2,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import "../instruments.js";
 import "../feeds.js";
+import "../engine.js";
+import "../service/atlas_service/static/confluence.js";
+import "../service/atlas_service/static/radar.js";
+import "../service/atlas_service/static/subscription.js";
 import "../perps.js";
 import "./local.js";
 import "./market.js";
@@ -160,4 +164,90 @@ test("stable ranking preserves original order on ties and excludes stale, filter
     TrialMarket.rank(ids, book, "original", now + 90001).count.missing,
     6,
   );
+});
+
+test("front-only subscription shares aligned closes, waits on gaps, and pauses once", async (t) => {
+  storage.clear();
+  const E = 1728000000000,
+    span = 900000,
+    body = {
+      instrument: "BTCUSDT",
+      mode: "confluence",
+      frame: "15m",
+      side: "h",
+      change: "loss",
+      quiet: [23, 7],
+      zone: "UTC",
+      repeat: false,
+      cooldown: 1,
+    };
+  let clock = E + 10000,
+    missing = false,
+    calls = 0;
+  globalThis.document = { hidden: false };
+  globalThis.S = { blind: null };
+  t.after(() => {
+    delete globalThis.document;
+    delete globalThis.S;
+    storage.clear();
+  });
+  t.mock.method(Date, "now", () => clock);
+  t.mock.method(globalThis, "fetch", async (url) => {
+    const q = new URL(url).searchParams,
+      frame = q.get("interval"),
+      step = AtlasConfluence.spans[frame],
+      end = +q.get("endTime") + 1;
+    calls++;
+    assert.equal(end % step, 0);
+    const rows = Array.from({ length: 210 + (end - E) / step }, (_, i) => {
+      const ts = E - (210 - i) * step,
+        v = i < 210 ? 100 + Math.sin(i * 0.3) * 2 : 112;
+      return [ts, v, v + 1, v - 1, v, 10, ts + step - 1];
+    });
+    return Response.json(missing && frame === "4h" ? rows.slice(0, -1) : rows);
+  });
+  const path = "me/alerts",
+    inbox = async () => (await api("me/inbox")).messages,
+    rules = async () => (await api(path)).rules;
+  await assert.rejects(api(path, { ...body, frame: "1m" }), { status: 422 });
+  await api(path, body);
+  await api(path, { ...body, side: "l", repeat: true });
+  await Trial.poll();
+  await Trial.poll();
+  assert.equal(calls, 3);
+  assert.equal((await rules())[0].check.end, E);
+  assert.deepEqual(await inbox(), []);
+  clock += span;
+  document.hidden = true;
+  await Trial.poll();
+  document.hidden = false;
+  S.blind = {};
+  await Trial.poll();
+  S.blind = null;
+  assert.equal(calls, 3);
+  missing = true;
+  await Trial.poll();
+  assert.equal((await rules())[0].check.pending, true);
+  assert.equal(calls, 6);
+  missing = false;
+  clock += 20000;
+  await Trial.poll();
+  assert.equal(calls, 6);
+  clock += 81000;
+  await Trial.poll();
+  await Trial.poll();
+  const mail = await inbox(),
+    [r, other] = await rules();
+  assert.equal(mail.length, 1);
+  assert.equal(mail[0].sample.from, E);
+  assert.equal(mail[0].sample.t, E + span);
+  assert.equal(mail[0].sample.changes[0].kind, "loss");
+  assert.equal(mail[0].quiet, true);
+  assert.equal(r.enabled, false);
+  assert.equal(other.enabled, true);
+  await api(path, { id: r.id, enabled: true }, r.revision);
+  assert.equal((await rules())[0].check.end, null);
+  await Trial.poll();
+  assert.equal((await inbox()).length, 1);
+  assert.equal((await rules())[0].check.end, E + span);
 });

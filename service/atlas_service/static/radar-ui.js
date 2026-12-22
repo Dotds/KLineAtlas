@@ -461,6 +461,20 @@ const RadarUI = (() => {
         body.append(line);
       }
     }
+    if (now && SubscriptionUI.allowed(item))
+      body.append(
+        btn(
+          "订阅共振",
+          () =>
+            present(s, {
+              id: item.id,
+              mode: "confluence",
+              frame: "15m",
+              label: title,
+            }),
+          "cf-secondary",
+        ),
+      );
     if (item.available)
       body.append(
         btn(
@@ -508,6 +522,10 @@ const RadarUI = (() => {
     authorize(s, data);
     const info = R.draft(item, r.now, z, data.quotes?.[item.id], Date.now());
     info.label = z.members.length + "周期" + side(z) + " · " + range(z);
+    return present(s, info);
+  }
+  async function present(s, info) {
+    if (!valid(s)) return;
     stop(s);
     try {
       await alertPanel(info);
