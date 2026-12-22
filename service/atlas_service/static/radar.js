@@ -127,12 +127,26 @@ globalThis.AtlasRadar = (() => {
     item?.available === true &&
     item.provider !== "csv" &&
     ["bars", "derive", ...actions].every((a) => item.actions?.includes(a));
+  function focus(now, triple = false) {
+    // combine() already sorted the full set by absolute distance.
+    const bands = triple
+      ? now.all.filter((z) => z.members.length === 3)
+      : now.all;
+    const near = bands[0];
+    return {
+      near,
+      min: near ? (100 * C.distance(near, now.price)) / now.price : Infinity,
+      levels: ["l", "h"]
+        .map((side) => bands.find((z) => z.side === side))
+        .filter(Boolean),
+    };
+  }
   function draft(item, now, z, quote, time) {
     if (
       !allowed(item, "notify", "quote", "store") ||
       item.id !== now.id ||
       item.step !== now.step ||
-      !now.nearest.includes(z)
+      !now.all.includes(z)
     )
       throw Error("提醒权限或区域已变化");
     if (
@@ -158,5 +172,5 @@ globalThis.AtlasRadar = (() => {
       target: level.target,
     };
   }
-  return { labels, changes, snapshot, advance, allowed, draft };
+  return { labels, changes, snapshot, advance, allowed, draft, focus };
 })();

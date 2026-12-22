@@ -139,7 +139,7 @@ test("shares use actual trading bars across a break", () => {
 test("fixed alerts use fresh trades, exact inward edges and first outside ticks", () => {
   const z = band(10, 11),
     h = band(13, 14, 2, "h"),
-    now = { ...item, end, nearest: [z, h] };
+    now = { ...item, end, all: [z, h] };
   const draft = (b, price, patch = {}, time = end + 500) =>
     R.draft(
       item,
@@ -170,4 +170,18 @@ test("hidden, CSV and unavailable instruments are never monitored", () => {
     R.allowed({ ...item, actions: ["bars", "derive"] }, "notify"),
     false,
   );
+});
+
+test("three-cycle filtering aligns displayed quote, sort distance and available actions", () => {
+  const a = band(99, 100),
+    b = band(97, 98, 3),
+    c = band(102, 105, 3, "h");
+  const sample = { price: 100, all: [a, b, c] };
+  assert.equal(R.focus(sample).near, a);
+  const filtered = R.focus(sample, true);
+  assert.equal(filtered.near, b);
+  assert.equal(filtered.min, 2);
+  assert.deepEqual(filtered.levels, [b, c]);
+  assert.equal(R.focus({ price: 100, all: [a] }, true).min, Infinity);
+  assert.deepEqual(sample.all, [a, b, c]);
 });

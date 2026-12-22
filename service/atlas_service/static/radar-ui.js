@@ -189,9 +189,7 @@ const RadarUI = (() => {
           s.log.length = Math.min(30, s.log.length);
         }
       }
-      const { now } = sample;
-      const min = Math.min(...now.all.map((z) => distance(z, now.price)));
-      return { item, ...sample, min };
+      return { item, ...sample };
     } catch (e) {
       return { item, error: e.message || "无法核对" };
     }
@@ -283,7 +281,7 @@ const RadarUI = (() => {
   const filters = {
     all: ["全部", () => true],
     changed: ["有变化", (r) => r.delta?.length],
-    triple: ["三周期", (r) => r.now?.all.some((z) => z.members.length === 3)],
+    triple: ["三周期", (r) => r.near],
     near: ["距 ≤ 1%", (r) => r.min <= 1],
     pending: ["待核", (r) => r.error],
   };
@@ -338,6 +336,9 @@ const RadarUI = (() => {
       return;
     }
     const rows = s.rows
+      .map((r) =>
+        r.now ? { ...r, ...R.focus(r.now, s.filter === "triple") } : r,
+      )
       .filter(filters[s.filter][1])
       .sort(
         (a, b) =>
@@ -355,7 +356,7 @@ const RadarUI = (() => {
     el.className = "rd-row";
     const header = document.createElement("summary");
     const title = item.available ? item.code : "不可用品种";
-    const near = now?.all[0];
+    const near = r.near;
     const status = r.error
       ? "待核"
       : delta.length
@@ -413,12 +414,32 @@ const RadarUI = (() => {
             " → " +
             frames(z.after) +
             "</small>";
+          if (z.kind === "replace") {
+            const detail = document.createElement("details");
+            detail.innerHTML = "<summary>对照触点</summary>";
+            for (const [label, part] of [
+              ["前", z.before],
+              ["现", z.after],
+            ]) {
+              for (const m of part.members) {
+                const note = document.createElement("small");
+                note.textContent =
+                  label +
+                  " · " +
+                  choices[m.frame] +
+                  " · " +
+                  m.touches.map((t) => clock(t.t)).join(" / ");
+                detail.append(note);
+              }
+            }
+            l.append(detail);
+          }
           block.append(l);
         }
         body.append(block);
       } else if (!r.error)
         body.append(document.createTextNode("两次收盘间没有共振变化"));
-      for (const z of now.nearest) {
+      for (const z of r.levels) {
         const line = document.createElement("div");
         line.className = "rd-level";
         line.innerHTML =
@@ -461,20 +482,42 @@ const RadarUI = (() => {
     return el;
   }
   async function draft(s, r, z) {
-    if (!valid(s) || s.busy || !s.rows.includes(r)) return;
+    const run = s.run,
+      filter = s.filter;
+    const usable = () =>
+      valid(s) &&
+      !s.busy &&
+      s.run === run &&
+      s.filter === filter &&
+      s.rows.some((row) => row.now === r.now);
+    if (!usable()) return;
     const item = r.item;
-    const data = await api("quotes?" + query({ instrument_id: item.id }));
-    if (!valid(s) || s.busy || !s.rows.includes(r)) return;
+    let data;
+    try {
+      data = await api("quotes?" + query({ instrument_id: item.id }));
+    } catch (e) {
+      if (!usable()) return;
+      if ([401, 403].includes(e.status)) {
+        wipe();
+        guard(sync);
+        return;
+      }
+      throw e;
+    }
+    if (!usable()) return;
     authorize(s, data);
     const info = R.draft(item, r.now, z, data.quotes?.[item.id], Date.now());
     info.label = z.members.length + "周期" + side(z) + " · " + range(z);
     stop(s);
-    await alertPanel(info);
-    if (!$("radarScreen") && active === s) reset();
-    else if (valid(s)) {
-      s.message = "跟踪已停止";
-      actions(s);
-      draw(s);
+    try {
+      await alertPanel(info);
+    } finally {
+      if (!$("radarScreen") && active === s) reset();
+      else if (valid(s)) {
+        s.message = "跟踪已停止";
+        actions(s);
+        draw(s);
+      }
     }
   }
   return { open, reset, changed };

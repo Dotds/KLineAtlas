@@ -506,6 +506,7 @@ async def test_watch_radar_tracking_drafts_and_revocation(org, stub):
             assert await p.locator(".rd-row").count() == 2
             assert not await p.inner_text("#rdUpdates")
             await button("三周期")
+            assert "3周期" in await p.inner_text("#rdList")
             assert await p.locator(".rd-row").count() == 1
             await button("待核")
             assert "600519" in await p.inner_text("#rdList")
