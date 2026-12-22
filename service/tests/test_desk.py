@@ -689,7 +689,9 @@ async def test_mobile_subscription_evidence(org, stub, monkeypatch):
             await button("暂停")
             await button("恢复")
             await p.wait_for_selector("#rules .cell button:text('暂停')")
-            await p.click("#close")
+            await p.select_option("#mode", "confluence")
+            await p.select_option("#subChange", "gain")
+            await p.fill("#cooldown", "35")
             monkeypatch.setattr(alerts, "now", lambda: clock)
             pool = create_pool(org.service.app_url)
             await pool.open()
@@ -699,8 +701,10 @@ async def test_mobile_subscription_evidence(org, stub, monkeypatch):
                 await alerts.tick(pool, org.market, "test-site")
             finally:
                 await pool.close()
-            await button("提醒")
+            await button("刷新提醒")
             await p.wait_for_selector(".sub-proof")
+            assert await p.input_value("#cooldown") == "35"
+            assert await p.input_value("#subChange") == "gain"
             assert "压力减弱" in await p.inner_text(".sub-proof")
             assert "已暂停" in await p.inner_text("#rules")
             await p.locator(".sub-proof summary").first.click()

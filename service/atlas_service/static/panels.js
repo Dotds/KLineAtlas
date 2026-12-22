@@ -746,46 +746,42 @@ async function scan(body) {
 async function alertPanel(draft) {
   const ticket = ++modalID,
     epoch = S.epoch;
-  const { rules } = await api("me/alerts"),
-    { messages } = await api("me/inbox");
+  const loadAlerts = () => Promise.all([api("me/alerts"), api("me/inbox")]);
+  let [{ rules }, { messages }] = await loadAlerts(),
+    seq = 0;
   const items = all().filter((x) => x.available);
   if (ticket !== modalID || epoch !== S.epoch) return;
   if (draft && !items.some((x) => x.id === draft.id))
     throw Error("请先加入自选");
-  panel(
+  const view = panel(
     "提醒与收件箱",
-    '<p>以最新成交价或已收盘的结构变化为准。需要服务端提醒进程在线。</p><div id="rules"></div><h3>新建提醒</h3><label>自选<select id="instrument">' +
+    '<p>以最新成交价或已收盘的结构变化为准。需要服务端提醒进程在线。</p><div id="rules"></div><h3>新建提醒</h3><div class="alert-editor"><label>自选<select id="instrument">' +
       options(
         Object.fromEntries(items.map((x) => [x.id, x.code])),
         S.current?.id,
       ) +
-      '</select></label><div class="row"><select id="mode">' +
+      '</select></label><div class="row"><select id="mode" aria-label="提醒条件">' +
       options(types) +
       "</select>" +
       frameSelect() +
       "</div>" +
       SubscriptionUI.fields() +
-      '<label id="priceLine">价格<input id="target" type="number" step="any"></label><label><input type="checkbox" id="repeat">重复提醒 · 冷却分钟<input type="number" id="cooldown" value="15"></label><label>静默起止小时<input type="number" id="from" value="22"><input type="number" id="to" value="7"></label><input id="zone" value="' +
+      '<label id="priceLine">价格<input id="target" type="number" step="any"></label><div class="alert-frequency"><label><input type="checkbox" id="repeat">重复提醒</label><label>冷却<input type="number" id="cooldown" min="1" max="1440" value="15">分钟</label></div><div class="alert-hours">静默时段<input aria-label="静默开始小时" type="number" id="from" min="0" max="23" value="22">时 至<input aria-label="静默结束小时" type="number" id="to" min="0" max="23" value="7">时</div><label>时区<input id="zone" value="' +
       esc(Intl.DateTimeFormat().resolvedOptions().timeZone) +
-      '"><h3>站内消息</h3><div class="row"><select id="which"><option value="">全部规则</option>' +
-      options(
-        Object.fromEntries(
-          rules.map((x) => [
-            x.id,
-            types[x.mode] +
-              " · " +
-              (items.find((i) => i.id === x.instrument)?.code || "暂停") +
-              (x.mode === "confluence" ? " · " + SubscriptionUI.label(x) : ""),
-          ]),
-        ),
-      ) +
-      '</select><input id="inboxDay" type="date" aria-label="消息日期"></div><div id="mail"></div>',
+      '"></label></div><h3>站内消息</h3><div class="row"><select id="which" aria-label="按规则筛选"></select><input id="inboxDay" type="date" aria-label="消息日期"></div><div id="mail"></div>',
     [
+      ["刷新提醒", () => refresh()],
       [
         "保存提醒",
         async () => {
           const mode = $("mode").value;
           const sub = mode === "confluence";
+          if (
+            ["cooldown", "from", "to"].some(
+              (k) => !$(k).value || !$(k).checkValidity(),
+            )
+          )
+            throw Error("冷却时间填 1 至 1440 分钟，静默小时填 0 至 23 的整数");
           if (
             sub &&
             !SubscriptionUI.allowed(
@@ -806,7 +802,7 @@ async function alertPanel(draft) {
             zone: $("zone").value,
             ...(mode.endsWith("_price") ? { price: $("target").value } : {}),
           });
-          await alertPanel();
+          if (active()) await alertPanel();
         },
         "primary",
       ],
@@ -832,28 +828,61 @@ async function alertPanel(draft) {
     focus.focus({ preventScroll: true });
     focus.scrollIntoView({ block: "center" });
   }
-  for (const r of rules) {
-    const row = document.createElement("div");
-    row.className = "cell";
-    const name = items.find((x) => x.id === r.instrument)?.code || "已移出";
-    if (r.mode === "confluence") row.append(SubscriptionUI.rule(r, name));
-    else
-      row.textContent =
-        name + " · " + types[r.mode] + " " + (r.price || r.frame);
-    const toggle = async (remove) => {
-      await api(
-        "me/alerts",
-        remove ? { id: r.id } : { id: r.id, enabled: !r.enabled },
-        remove ? "DELETE" : "POST",
-        rev(r.revision),
+  function active() {
+    return view === modalID && epoch === S.epoch && !S.locked && dialog.open;
+  }
+  async function refresh() {
+    if (!active()) return;
+    const current = ++seq;
+    const data = await loadAlerts();
+    if (!active() || current !== seq) return;
+    [{ rules }, { messages }] = data;
+    renderRules();
+    mailbox();
+  }
+  function renderRules() {
+    const filter = $("which"),
+      current = filter.value;
+    filter.replaceChildren(new Option("全部规则", ""));
+    $("rules").replaceChildren();
+    for (const r of rules) {
+      const row = document.createElement("div");
+      row.className = "cell";
+      const name = items.find((x) => x.id === r.instrument)?.code || "已移出";
+      const title =
+        types[r.mode] +
+        " · " +
+        name +
+        (r.mode === "confluence" ? " · " + SubscriptionUI.label(r) : "");
+      filter.append(new Option(title, r.id, false, current === r.id));
+      if (r.mode === "confluence") row.append(SubscriptionUI.rule(r, name));
+      else
+        row.textContent =
+          name + " · " + types[r.mode] + " " + (r.price || r.frame);
+      const toggle = async (remove) => {
+        try {
+          await api(
+            "me/alerts",
+            remove
+              ? { id: r.id }
+              : { id: r.id, enabled: !(r.enabled && r.allowed) },
+            remove ? "DELETE" : "POST",
+            rev(r.revision),
+          );
+        } catch (e) {
+          if (e.status !== 412) throw e;
+          await refresh();
+          if (active()) tip("规则已更新，请核对后重新操作");
+          return;
+        }
+        await refresh();
+      };
+      row.append(
+        btn(r.enabled && r.allowed ? "暂停" : "恢复", () => toggle(false)),
+        btn("删除", () => toggle(true)),
       );
-      await alertPanel();
-    };
-    row.append(
-      btn(r.enabled && r.allowed ? "暂停" : "恢复", () => toggle(false)),
-      btn("删除", () => toggle(true)),
-    );
-    $("rules").append(row);
+      $("rules").append(row);
+    }
   }
   function mailbox() {
     $("mail").replaceChildren();
@@ -880,8 +909,7 @@ async function alertPanel(draft) {
         row.append(
           btn("标已读", async () => {
             await api("me/inbox", { id: m.id });
-            m.read = true;
-            mailbox();
+            if (active()) await refresh();
           }),
         );
       if (AtlasReview.direction(m.mode)) {
@@ -908,7 +936,15 @@ async function alertPanel(draft) {
       }
       $("mail").append(row);
     }
+    if (!$("mail").childElementCount) {
+      const empty = document.createElement("p");
+      empty.textContent = messages.length
+        ? "没有符合条件的消息"
+        : "暂无消息 · 提醒触发后会保存在这里";
+      $("mail").append(empty);
+    }
   }
+  renderRules();
   $("inboxDay").onchange = $("which").onchange = mailbox;
   mailbox();
 }

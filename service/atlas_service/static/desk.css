@@ -1445,3 +1445,58 @@ dialog:has(#radarScreen) {
     padding-inline: 5px;
   }
 }
+
+.alert-editor {
+  display: grid;
+  gap: 7px;
+  padding: 6px 0 15px;
+  border-bottom: 1px solid var(--line);
+}
+.alert-editor #subFields {
+  margin: 0;
+}
+.alert-frequency,
+.alert-hours {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.alert-frequency {
+  justify-content: space-between;
+}
+.alert-frequency label,
+.alert-hours {
+  white-space: nowrap;
+}
+.alert-frequency input[type="number"] {
+  width: 80px;
+}
+.alert-hours input {
+  min-width: 48px;
+  width: 0;
+}
+#mail > p {
+  font-size: 13px;
+  text-align: center;
+  color: #637895;
+  margin: 18px 0;
+}
+dialog:has(#subFields) footer {
+  justify-content: space-between;
+  border-top: 1px solid var(--line);
+}
+dialog:has(#subFields) footer .warning {
+  width: 100%;
+}
+dialog:has(#subFields) h3:has(+ .row) {
+  margin-bottom: 10px;
+}
+@media (max-width: 520px) {
+  .alert-frequency label,
+  .alert-hours {
+    font-size: 13px;
+  }
+  .alert-frequency input[type="number"] {
+    width: 69px;
+  }
+}
