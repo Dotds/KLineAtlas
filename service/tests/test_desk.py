@@ -321,6 +321,8 @@ async def test_confluence(org, stub):
             await p.wait_for_selector("#cfChart svg")
             assert await p.locator(".cf-touch").count() == 2
             assert "重合于" in await p.inner_text("#cfScreen")
+            assert not await p.locator("#cfChart [data-kind=event]").count()
+            assert await p.locator("#cfChart svg circle[r='10']").count() == 2
             await p.get_by_text("返回共振", exact=True).click()
             await p.locator(".cf-cell").first.click()
             await p.wait_for_selector("#cfChart svg")
@@ -352,4 +354,80 @@ async def test_confluence(org, stub):
             assert not await p.is_visible("#cfBrief")
             assert not errors
         finally:
+            await browser.close()
+
+
+@pytest.mark.browser
+@pytest.mark.anyio
+async def test_confluence_late_reply_after_switch(org, stub):
+    import asyncio
+    from .test_watchlists import B, edit, read
+
+    grant(org, org.alice_id, [allow([A, B], ALL_ACTIONS)])
+    home = read(org.alice)["groups"][0]["id"]
+    edit(org.alice, {"op": "add", "list_ids": [home], "instrument_ids": [A, B]})
+
+    async def data(r, action, frame, before):
+        now = int(time.time() * 1000)
+        price = 100 if r["id"] == A else 300
+        if action == "quote":
+            return {"price": price, "clock": "trade", "quality": "snapshot", "t": now}
+        step = {"15m": 900000, "1h": 3600000, "4h": 14400000}[frame]
+        end = now // step * step
+        rows = [
+            dict(
+                t=end - (180 - i) * step,
+                end=end - (179 - i) * step,
+                o=price,
+                h=price + 1,
+                l=price - 1,
+                c=price,
+                v=25,
+                closed=True,
+            )
+            for i in range(180)
+        ]
+        return {"bars": rows, "quality": "ok"}
+
+    org.market.read = data
+    async with playwright_api.async_playwright() as pw:
+        browser = await pw.chromium.launch(args=["--no-sandbox"])
+        pause = asyncio.Event()
+        waiting = asyncio.Event()
+        released = asyncio.Event()
+        errors = []
+        try:
+            p = await sign_in(await browser.new_context(), org.service, stub, "alice")
+            p.set_default_timeout(6000)
+            p.on("pageerror", lambda e: errors.append(str(e)))
+
+            async def delay(route):
+                response = await route.fetch()
+                waiting.set()
+                await pause.wait()
+                await route.fulfill(response=response)
+                released.set()
+
+            await p.route("**/bars?instrument_id=*&frame=4h", delay, times=1)
+            await p.goto(org.service.base_url + "/desk")
+            await asyncio.wait_for(waiting.wait(), timeout=6)
+            old = await p.inner_text("#symbol")
+            other = B if "603728" in old else A
+            await p.click(f'.stock[data-instrument="{other}"]')
+            await p.wait_for_selector("#plots svg")
+            await p.click(".cf-entry")
+            await p.wait_for_selector(".cf-summary")
+            expected = "300" if other == B else "100"
+            assert await p.locator(".cf-summary strong").first.inner_text() == expected
+            assert "没有同向重合" in await p.inner_text("#cfScreen")
+            pause.set()
+            await asyncio.wait_for(released.wait(), timeout=6)
+            await p.wait_for_load_state("domcontentloaded")
+            await p.get_by_text("返回看盘", exact=True).click()
+            await p.click("#cfBrief")
+            assert await p.locator(".cf-summary strong").first.inner_text() == expected
+            assert other.split("_")[-1] in await p.inner_text("#cfScreen")
+            assert not errors
+        finally:
+            pause.set()
             await browser.close()

@@ -520,7 +520,7 @@ function locate(t, end) {
       (k || S.panes.length > 1 ? choices[pane.frame] + "  " : "") +
       (!r ? "空档" : S.panes.length > 1 ? fmt(r.c) + " " + barVersion(r) : "");
     if (k) return;
-    ConfluenceUI.follow(r);
+    ConfluenceUI.follow(rows, i);
     if (!r) {
       $("info").textContent = "当前时段没有可核对的柱";
       $("evidence").textContent = "请选择有行情的时段";

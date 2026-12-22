@@ -75,9 +75,13 @@ const ConfluenceUI = (() => {
   }
   async function read(slot, frame) {
     const end = slot.continuous ? C.boundary(frame, slot.cutoff) : slot.cutoff;
+    const pane = S.panes.find((p) => p.frame === frame);
+    if (pane && pane.status !== "ok" && !slot.history) {
+      cache.delete(frame);
+      throw Error(qualities[pane.status] || "行情待核对");
+    }
     const prior = cache.get(frame);
     if (prior?.end === end && Date.now() < prior.until) return prior.part;
-    const pane = S.panes.find((p) => p.frame === frame);
     let part;
     if (pane?.status === "ok" && pane.rows.length >= C.warmup) {
       if (slot.continuous || !slot.history) {
@@ -91,7 +95,16 @@ const ConfluenceUI = (() => {
     if (!part) {
       const args = { instrument_id: slot.id, frame };
       if (slot.continuous || slot.history) args.before = end;
-      const data = await api("bars?" + query(args));
+      let data;
+      try {
+        data = await api("bars?" + query(args));
+      } catch (error) {
+        if (live(slot) && (error.status === 401 || error.status === 403)) {
+          wipe();
+          guard(sync);
+        }
+        throw error;
+      }
       if (!live(slot)) throw new DOMException("changed", "AbortError");
       if (data.authz_version !== slot.version) {
         wipe();
@@ -131,31 +144,51 @@ const ConfluenceUI = (() => {
           },
     );
     slot.waiting = false;
-    if (!slot.parts.some((p) => p.error))
-      slot.result = C.combine(slot.parts, slot.step);
+    if (!slot.parts.some((p) => p.error)) {
+      try {
+        slot.result = C.combine(slot.parts, slot.step);
+      } catch {
+        slot.parts = slot.parts.map((p) => ({
+          frame: p.frame,
+          error: "无法按报价精度核对",
+        }));
+      }
+    }
     slot.expires =
       Date.now() + (slot.result ? (slot.continuous ? 180000 : 60000) : 15000);
     display(slot);
   }
-  function follow(row) {
-    if (!eligible() || document.hidden || !row || first()?.status !== "ok") {
+  function follow(rows, index) {
+    if (
+      !eligible() ||
+      document.hidden ||
+      !rows[index] ||
+      first()?.status !== "ok"
+    ) {
       if (active) reset();
       return;
     }
     const now = Date.now(),
       history = S.cursor != null || S.offset != null;
-    const cutoff = history
-      ? Math.min(now, row.end, S.cursorEnd ?? Infinity)
-      : now;
+    const cutoff = history ? C.anchor(rows, index, now, S.cursorEnd) : now;
     const continuous = S.current.provider === "binance";
     const key = [
       S.epoch,
       S.version,
       history,
-      continuous ? C.boundary("15m", cutoff) : Math.floor(cutoff / 60000),
+      continuous
+        ? C.boundary("15m", cutoff)
+        : history
+          ? cutoff
+          : Math.floor(cutoff / 60000),
+      ...S.panes.filter((p) => C.frames.includes(p.frame)).map((p) => p.status),
     ].join("/");
-    if (active?.key === key && (active.waiting || active.expires > now)) {
-      active.cutoff = cutoff;
+    if (
+      active?.key === key &&
+      (active.waiting || active.expires > now || (dialog.open && $("cfChart")))
+    ) {
+      // Preserve the timestamp of the last check across intrabar trade updates.
+      if (history) active.cutoff = cutoff;
       paint(active);
       return;
     }
@@ -209,7 +242,7 @@ const ConfluenceUI = (() => {
     paint(slot);
     if (dialog.open && $("cfScreen")) overview(slot);
   }
-  function bandSVG(plot, rows, z, to = plot.end) {
+  function bandSVG(plot, rows, z, to, occupied) {
     if (to < plot.start || rows[to].end < z.confirmed) return "";
     const high = Math.max(plot.top, plot.y(z.high)),
       low = Math.min(plot.bottom, plot.y(z.low));
@@ -225,16 +258,42 @@ const ConfluenceUI = (() => {
       w = Math.max(0, end - start);
     const text = z.members.length + "周期" + side(z);
     const tagY = Math.min(plot.bottom - 17, Math.max(plot.top, y - 9));
+    // Reserve label space without covering engine captions or candle wicks.
+    let tagX;
+    for (let x = start + 2; x + 66 < end; x += 14) {
+      if (
+        occupied.some(
+          (t) =>
+            t.l < x + 68 &&
+            x < t.l + t.w + 3 &&
+            t.h < tagY + 21 &&
+            tagY < t.h + t.height + 3,
+        )
+      )
+        continue;
+      let clear = true;
+      for (let k = plot.at(x); k <= plot.at(x + 65); k++) {
+        if (plot.y(rows[k].h) < tagY + 20 && plot.y(rows[k].l) > tagY - 2) {
+          clear = false;
+          break;
+        }
+      }
+      if (clear) {
+        tagX = x;
+        occupied.push({ l: x, h: tagY, w: 65, height: 18 });
+        break;
+      }
+    }
     const tag =
-      w > 95
+      tagX != null
         ? '<rect x="' +
-          (start + 2) +
+          tagX +
           '" y="' +
           tagY +
           '" rx="4" width="65" height="18" fill="' +
           tint +
           '"/><text x="' +
-          (start + 34) +
+          (tagX + 32) +
           '" y="' +
           (tagY + 13) +
           '" text-anchor="middle" fill="white" font-weight="600">' +
@@ -297,8 +356,9 @@ const ConfluenceUI = (() => {
       return;
     const { rows, plot } = display;
     const to = S.cursor == null ? plot.end : util.locate(rows, S.cursor);
+    const occupied = plot.labels.slice();
     const svg = slot.result.nearest
-      .map((z) => bandSVG(plot, rows, z, to))
+      .map((z) => bandSVG(plot, rows, z, to, occupied))
       .join("");
     if (svg)
       el.insertAdjacentHTML(
@@ -502,14 +562,12 @@ const ConfluenceUI = (() => {
         ["返回看盘", closePanel, "primary"],
       ],
     );
-    const el = $("cfChart"),
-      focus = result.events.find((e) => e.zone === z.zone);
+    const el = $("cfChart");
     function draw() {
       if (!live(slot) || !el.isConnected || !el.clientWidth) return;
       const plot = AtlasChart.draw({
         rows,
         result,
-        focus,
         timeLabel: axisTime,
         mini: true,
         width: el.clientWidth,
@@ -518,9 +576,10 @@ const ConfluenceUI = (() => {
           rows.length - z.touches[0].i + 3,
           el.clientWidth < 500 ? 36 : 58,
         ),
-        visible: [true, true, true, false, false],
+        // This panel shows only the selected zone and its two numbered contacts.
+        visible: [false, false, false, false, false],
       });
-      const x = plot.x(z.zone.at),
+      const x = plot.x(z.zone.at) + (plot.x(1) - plot.x(0)) / 2,
         lo = plot.y(z.low),
         hi = plot.y(z.high),
         tint = color(z);
@@ -535,21 +594,40 @@ const ConfluenceUI = (() => {
         Math.max(0, Math.min(lo, plot.bottom) - Math.max(hi, plot.top)) +
         '" fill="' +
         tint +
-        '" fill-opacity=".12"/>';
+        '" fill-opacity=".12" stroke="' +
+        tint +
+        '" stroke-dasharray="4 3"/>';
+      const x1 = Math.min(
+        plot.right - 34,
+        Math.max(plot.left + 10, plot.x(z.touches[0].i)),
+      );
+      const x2 = Math.min(
+        plot.right - 10,
+        Math.max(x1 + 24, plot.x(z.touches[1].i)),
+      );
       const dots = z.touches
         .map((a, i) => {
-          const cx = plot.x(a.i),
+          const cx = i === 0 ? x1 : x2,
+            origin = plot.x(a.i),
             y = plot.y(a.price),
             cy = Math.min(
               plot.bottom - 11,
               Math.max(plot.top + 11, y + (z.side === "h" ? -21 : 21)),
             );
           return (
-            '<path d="M' +
-            cx +
+            '<circle cx="' +
+            origin +
+            '" cy="' +
+            y +
+            '" r="3.2" fill="white" stroke="' +
+            tint +
+            '" stroke-width="1.6"/><path d="M' +
+            origin +
             " " +
             y +
-            " V" +
+            " L" +
+            cx +
+            " " +
             cy +
             '" stroke="' +
             tint +
