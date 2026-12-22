@@ -8,11 +8,27 @@ from types import SimpleNamespace
 from .sources import Sources, now, trading
 from .market import _markets, ProviderUnavailable, read_data
 from .private import require, fields, text, version, Private, Problem
-from .research import timeframe, compute, EVENTS, checksum
+from .research import timeframe, compute, EVENTS, checksum, run_engine
 from .db import create_pool, transaction
 from .config import Config
 
 BOOT = str(uuid.uuid4())
+
+
+SPAN = 900_000
+GRACE = 8_000
+
+
+def subscription_status(payload, allowed):
+    if payload["mode"] != "confluence" or not allowed:
+        return {}
+    state = payload["_state"]
+    return {
+        "check": {
+            "end": state.get("base", {}).get("end"),
+            "pending": state.get("pending", False),
+        }
+    }
 
 
 def needs(mode):
@@ -27,17 +43,20 @@ async def alerts(request, db, b):
     if request.method == "GET":
         rows = await db.list("alert")
         catalog = await db.catalog([x["payload"]["instrument"] for x in rows])
+
+        def allowed(rule):
+            return rule["_auth"] == db.p.authz_version and db.can(
+                catalog.get(rule["instrument"]), *needs(rule["mode"])
+            )
+
         return {
             "rules": [
                 {
                     "id": r["object_key"],
                     "revision": r["revision"],
                     **{k: v for k, v in r["payload"].items() if not k.startswith("_")},
-                    "allowed": r["payload"]["_auth"] == db.p.authz_version
-                    and db.can(
-                        catalog.get(r["payload"]["instrument"]),
-                        *needs(r["payload"]["mode"]),
-                    ),
+                    "allowed": (ok := allowed(r["payload"])),
+                    **subscription_status(r["payload"], ok),
                 }
                 for r in rows
             ]
@@ -57,11 +76,28 @@ async def alerts(request, db, b):
         rule.update(enabled=b["enabled"], _state={}, _auth=db.p.authz_version)
     else:
         require(request.method == "POST")
-        fields(b, "instrument mode frame repeat cooldown quiet zone", "price")
+        base_fields = "instrument mode frame repeat cooldown quiet zone"
+        if b.get("mode") == "confluence":
+            fields(b, base_fields + " side change")
+            require(
+                b["frame"] == "15m"
+                and b["side"] in ("all", "h", "l")
+                and b["change"] in ("all", "add", "gain", "loss", "drop", "replace"),
+                422,
+                "共振订阅条件无效",
+            )
+        else:
+            fields(b, base_fields, "price")
         mode = b["mode"]
-        require(mode in (*EVENTS, "up_price", "down_price"))
+        require(mode in (*EVENTS, "up_price", "down_price", "confluence"))
         timeframe(b["frame"])
         r = await db.item(b["instrument"], *needs(mode))
+        if mode == "confluence":
+            require(
+                r["provider"] == "binance" and r["market"] == "perp",
+                422,
+                "共振订阅仅支持币安永续",
+            )
         if mode.endswith("_price"):
             try:
                 price = Decimal(text(b.get("price"), 32))
@@ -154,6 +190,11 @@ def advance(rule, sample, ts):
         )
     else:
         trigger = sample["match"]
+    return fire(rule, trigger, ts)
+
+
+def fire(rule, trigger, ts):
+    state = rule["_state"]
     if not trigger or (
         "last" in state and ts - state["last"] < rule["cooldown"] * 60000
     ):
@@ -191,16 +232,83 @@ async def observe(db, provider, rule, r):
     return sample
 
 
-async def cycle(db, provider, key):
+async def observe_subscription(provider, rule, r, cutoff, cache):
+    if r["provider"] != "binance" or r["market"] != "perp":
+        raise ProviderUnavailable("仅支持币安永续")
+
+    async def fetch():
+        frames = ("15m", "1h", "4h")
+        data = await asyncio.gather(
+            *(read_data(provider, r, "bars", f, cutoff) for f in frames)
+        )
+        if any(d.get("quality") != "ok" for d in data):
+            raise ProviderUnavailable("等待完整收盘")
+        return dict(zip(frames, data))
+
+    # Share only the public feed within one worker tick. Baselines remain per rule.
+    k = (r["id"], cutoff)
+    if k not in cache:
+        cache[k] = asyncio.create_task(fetch())
+    pack = await cache[k]
+    state = rule["_state"]
+    return await run_engine(
+        {
+            "rule": {
+                name: rule[name]
+                for name in ("instrument", "mode", "frame", "side", "change")
+            },
+            "item": {
+                "id": r["id"],
+                "provider": r["provider"],
+                "market": r["market"],
+                "step": float(r["tick"]),
+            },
+            "pack": pack,
+            "cutoff": cutoff,
+            "previous": state.get("base") if state.get("boot") == BOOT else None,
+        },
+        subscription=True,
+    )
+
+
+def apply_subscription(rule, result, ts):
+    state = rule["_state"]
+    if result is None:
+        state.update(pending=True, retry=ts + 60000)
+        return None
+    state.update(boot=BOOT, base=result["base"], pending=False, retry=0)
+    sample = result.get("sample")
+    return sample if fire(rule, bool(sample), ts) else None
+
+
+async def cycle(db, provider, key, cache=None):
     rev, rule = await db.get("alert", key)
     if not rule or not rule["enabled"]:
         return
     row = (await db.catalog([rule["instrument"]])).get(rule["instrument"])
     valid = rule["_auth"] == db.p.authz_version and db.can(row, *needs(rule["mode"]))
     sample = None
+    sub = rule["mode"] == "confluence"
     if valid:
         try:
-            sample = await observe(db, provider, rule, row)
+            if sub:
+                ts = now()
+                cutoff = ts // SPAN * SPAN
+                state = rule["_state"]
+                if (
+                    ts < cutoff + GRACE
+                    or ts < state.get("retry", 0)
+                    or (
+                        state.get("boot") == BOOT
+                        and state.get("base", {}).get("end", 0) >= cutoff
+                    )
+                ):
+                    return
+                sample = await observe_subscription(
+                    provider, rule, row, cutoff, {} if cache is None else cache
+                )
+            else:
+                sample = await observe(db, provider, rule, row)
         except (ProviderUnavailable, TimeoutError):
             sample = None
     await db.lock()
@@ -210,9 +318,14 @@ async def cycle(db, provider, key):
     row = (await db.catalog([rule["instrument"]])).get(rule["instrument"])
     if not valid or error or not db.can(row, *needs(rule["mode"])):
         rule.update(enabled=False, _state={})
+        sample = None
+    elif sub:
+        sample = apply_subscription(rule, sample, now())
     elif sample is None:
         rule["_state"].pop("boot", None)
-    elif advance(rule, sample, now()):
+    elif not advance(rule, sample, now()):
+        sample = None
+    if sample is not None:
         ts = now()
         a, b = rule["quiet"]
         hour = datetime.fromtimestamp(ts / 1000, ZoneInfo(rule["zone"])).hour
@@ -245,6 +358,7 @@ async def tick(pool, provider, slug):
             await conn.execute("SELECT * FROM atlas.alert_jobs(%s)", (slug,))
         ).fetchall()
     gate = asyncio.Semaphore(4)
+    cache = {}
 
     async def run(job):
         p = SimpleNamespace(**job)
@@ -261,7 +375,9 @@ async def tick(pool, provider, slug):
             ):
                 markets, error = await _markets(None, p, conn)
                 if not error:
-                    await cycle(Private(conn, p, markets), provider, p.object_key)
+                    await cycle(
+                        Private(conn, p, markets), provider, p.object_key, cache
+                    )
         except Problem:
             pass
         except Exception:

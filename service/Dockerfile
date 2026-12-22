@@ -13,6 +13,7 @@ COPY service/atlas_service/ ./atlas_service/
 USER atlas
 RUN python -m atlas_service.cli --help >/dev/null && test -s atlas_service/static/desk.js \
     && test -s atlas_service/static/desk.html \
+    && test -s atlas_service/static/subscription.js && node --check atlas_service/subscription.cjs \
     && test -s atlas_service/migrations/008_worker_health.sql \
     && echo '{"rows":[],"tick":1}' | node atlas_service/structure.cjs
 EXPOSE 8080

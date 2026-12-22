@@ -31,16 +31,21 @@ def checksum(data):
 async def compute(rows, tick):
     if len(rows) < 16:
         return []
+    return await run_engine({"rows": rows, "tick": float(tick)})
+
+
+async def run_engine(payload, *, subscription=False):
+    script = "subscription.cjs" if subscription else "structure.cjs"
     proc = await asyncio.create_subprocess_exec(
         "node",
-        str(Path(__file__).with_name("structure.cjs")),
+        str(Path(__file__).with_name(script)),
         stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.DEVNULL,
     )
     try:
         output, _ = await asyncio.wait_for(
-            proc.communicate(json.dumps({"rows": rows, "tick": float(tick)}).encode()),
+            proc.communicate(json.dumps(payload, allow_nan=False).encode()),
             4,
         )
         if proc.returncode:

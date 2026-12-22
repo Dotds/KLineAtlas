@@ -7,6 +7,7 @@
 !service/atlas_service/
 !service/atlas_service/*.py
 !service/atlas_service/structure.cjs
+!service/atlas_service/subscription.cjs
 !service/atlas_service/migrations/
 !service/atlas_service/migrations/*.sql
 !service/atlas_service/static/
