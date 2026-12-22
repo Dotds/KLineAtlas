@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import "../instruments.js";
 import "../feeds.js";
 import "../engine.js";
+import "../service/atlas_service/static/review.js";
 import "../service/atlas_service/static/confluence.js";
 import "../service/atlas_service/static/radar.js";
 import "../service/atlas_service/static/subscription.js";
@@ -240,6 +241,12 @@ test("front-only subscription shares aligned closes, waits on gaps, and pauses o
     [r, other] = await rules();
   assert.equal(mail.length, 1);
   assert.equal(mail[0].sample.from, E);
+  assert.equal(mail[0].sample.sources.before["15m"].count, 210);
+  assert.equal(mail[0].sample.sources.after["15m"].count, 211);
+  assert.deepEqual(
+    mail[0].sample.sources.before["4h"],
+    mail[0].sample.sources.after["4h"],
+  );
   assert.equal(mail[0].sample.t, E + span);
   assert.equal(mail[0].sample.changes[0].kind, "loss");
   assert.equal(mail[0].quiet, true);

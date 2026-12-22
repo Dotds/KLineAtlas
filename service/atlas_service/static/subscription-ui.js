@@ -52,7 +52,8 @@ const SubscriptionUI = (() => {
     title.append(status);
     return title;
   }
-  function evidence(sample) {
+  function evidence(message) {
+    const sample = message.sample;
     const root = document.createElement("section");
     root.className = "sub-proof";
     const summary = document.createElement("strong");
@@ -106,6 +107,12 @@ const SubscriptionUI = (() => {
             r.touches.map((x) => axisTime(x.t)).join("、");
           el.append(p);
         }
+      const open = btn(
+        "共振复盘",
+        () => SubscriptionReview.open(message, d, open),
+        "cf-secondary",
+      );
+      el.append(open);
       root.append(el);
     }
     return root;

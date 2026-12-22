@@ -616,6 +616,7 @@ async def test_radar_cancellation_and_scope(org, stub):
 @pytest.mark.browser
 @pytest.mark.anyio
 async def test_mobile_subscription_evidence(org, stub, monkeypatch):
+    import asyncio
     from .test_subscription import BTC, E, PATH, fixture, permit
     from .test_watchlists import edit, read
     from atlas_service import alerts
@@ -625,6 +626,9 @@ async def test_mobile_subscription_evidence(org, stub, monkeypatch):
     home = read(org.alice)["groups"][0]["id"]
     edit(org.alice, {"op": "add", "list_ids": [home], "instrument_ids": [BTC]})
     clock = E + 10000
+
+    revision = False
+    missing = False
 
     async def no_stream(row):
         raise alerts.ProviderUnavailable("REST only in this test")
@@ -636,7 +640,12 @@ async def test_mobile_subscription_evidence(org, stub, monkeypatch):
         if action == "quote":
             return dict(price=100, t=now, clock="trade", quality="snapshot")
         if before in (E, E + alerts.SPAN):
-            return fixture(frame, before)
+            pack = fixture(frame, before)
+            if frame == "15m" and before > E and revision:
+                pack["bars"][5]["v"] += 1
+            if frame == "4h" and missing:
+                pack["quality"] = "gap"
+            return pack
         step = {"15m": 900000, "1h": 3600000, "4h": 14400000}[frame]
         offset = (before or now) // step * step - E
         out = fixture(frame, E)
@@ -709,6 +718,36 @@ async def test_mobile_subscription_evidence(org, stub, monkeypatch):
             assert "已暂停" in await p.inner_text("#rules")
             await p.locator(".sub-proof summary").first.click()
             assert "触点" in await p.inner_text(".sub-proof")
+            await button("共振复盘")
+            await p.wait_for_selector(".sr-plot svg")
+            assert "行情版本一致" in await p.inner_text(".sr-status")
+            assert "证据吻合" in await p.inner_text(".sr-status")
+            assert await p.locator(".sr-plot svg").count() == 2
+            assert "①" in await p.inner_text(".sr-grid")
+            assert await p.locator("#panel").evaluate(
+                "el=>el.scrollWidth<=el.clientWidth+1"
+            )
+            await button("4 小时")
+            assert "使用同一根" in await p.inner_text(".sr-body")
+            await button("返回收件箱")
+            assert await p.input_value("#cooldown") == "35"
+            revision = True
+            await p.set_viewport_size({"width": 1280, "height": 840})
+            await button("共振复盘")
+            await p.wait_for_selector(".sr-plot svg")
+            assert "行情有修订" in await p.inner_text(".sr-status")
+            await button("15 分钟 · 修订")
+            assert await p.locator(".sr-frame.sr-revised").count() == 1
+            await button("返回收件箱")
+            missing = True
+            await button("共振复盘")
+            await p.wait_for_selector(".sr-status")
+            assert "历史待核" in await p.inner_text(".sr-status")
+            assert not await p.locator(".sr-plot svg").count()
+            missing = False
+            await button("重新核对")
+            await p.wait_for_selector(".sr-plot svg")
+            await button("返回收件箱")
             assert await p.locator("#panel").evaluate(
                 "el=>el.scrollWidth<=el.clientWidth+1"
             )
@@ -716,6 +755,42 @@ async def test_mobile_subscription_evidence(org, stub, monkeypatch):
             await p.wait_for_selector("#mail button:text('标已读')", state="detached")
             await p.locator("#rules").get_by_text("删除").click()
             await p.wait_for_selector("#rules .cell", state="detached")
+            # A late authorized response must not resurrect an abandoned view.
+            for revoke in (False, True):
+                hold, waiting, released = (
+                    asyncio.Event(),
+                    asyncio.Event(),
+                    asyncio.Event(),
+                )
+
+                async def late(route):
+                    response = await route.fetch()
+                    if "frame=4h" in route.request.url and not waiting.is_set():
+                        waiting.set()
+                        await hold.wait()
+                    await route.fulfill(response=response)
+                    if "frame=4h" in route.request.url:
+                        released.set()
+
+                await p.route("**/bars?*", late)
+                try:
+                    await p.locator(".sub-proof summary").first.click()
+                    await button("共振复盘")
+                    await asyncio.wait_for(waiting.wait(), timeout=6)
+                    if revoke:
+                        grant(org, org.alice_id, [])
+                    else:
+                        await p.click("#close")
+                    hold.set()
+                    await asyncio.wait_for(released.wait(), timeout=6)
+                    await p.wait_for_selector("#subComparison", state="detached")
+                    await p.wait_for_selector("#mail", state="detached")
+                    assert not await p.locator(".sr-plot").count()
+                finally:
+                    hold.set()
+                    await p.unroute("**/bars?*", late)
+                if not revoke:
+                    await button("提醒")
             assert not errors
         finally:
             await browser.close()

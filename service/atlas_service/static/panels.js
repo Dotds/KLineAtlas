@@ -904,7 +904,7 @@ async function alertPanel(draft) {
         m.read ? "已读" : "未读",
       ].join(" · ");
       if (m.mode === "confluence" && m.sample.changes)
-        row.append(SubscriptionUI.evidence(m.sample));
+        row.append(SubscriptionUI.evidence(m));
       if (!m.read)
         row.append(
           btn("标已读", async () => {

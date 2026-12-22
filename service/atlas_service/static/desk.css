@@ -1500,3 +1500,136 @@ dialog:has(#subFields) h3:has(+ .row) {
     width: 69px;
   }
 }
+
+/* The inbox stays mounted so returning does not reset its filters or alert draft. */
+dialog:has(#subComparison) {
+  width: min(980px, 96vw);
+}
+#content:has(> #subComparison) > :not(#subComparison),
+dialog:has(#subComparison) > footer {
+  display: none;
+}
+.sub-compare {
+  padding-bottom: 16px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.sr-head,
+.sr-intro,
+.sr-meta,
+.sr-tabs {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.sr-head,
+.sr-meta {
+  justify-content: space-between;
+}
+.sr-intro {
+  font-size: 19px;
+  margin: 16px 0 12px;
+}
+.sr-status,
+.sr-frame {
+  border-radius: 8px;
+  font-size: 13px;
+  line-height: 1.55;
+  padding: 9px 12px;
+}
+.sr-same {
+  background: #e8f8f3;
+  color: #066b59;
+}
+.sr-revised,
+.sr-coverage {
+  background: #fff4de;
+  color: #915210;
+}
+.sr-legacy {
+  background: #eff3fa;
+  color: #485b76;
+}
+.sr-tabs {
+  padding: 14px 0 6px;
+  gap: 6px;
+}
+.sr-tabs button {
+  flex: 1;
+  min-width: 0;
+  white-space: normal;
+  line-height: 1.35;
+  background: #f3f6fb;
+  color: #425879;
+}
+.sr-tabs button[aria-pressed="true"] {
+  background: var(--blue);
+  color: white;
+}
+.sr-note,
+.sr-stamp {
+  font-size: 13px;
+  color: #566b85;
+  line-height: 1.65;
+}
+.sr-grid {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 12px 0;
+}
+.sr-snapshot {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 14px;
+}
+.sr-meta b {
+  font-size: 16px;
+}
+.sr-price {
+  font-weight: 550;
+  line-height: 1.6;
+  margin-top: 9px;
+}
+.sr-plot {
+  height: clamp(280px, 40dvh, 410px);
+  margin: 8px 0;
+}
+.sr-plot svg {
+  display: block;
+  height: 100%;
+  width: 100%;
+}
+.sr-frame {
+  font-size: 12px;
+  padding: 7px 9px;
+}
+.sr-touches {
+  font-size: 13px;
+  line-height: 1.8;
+  margin-top: 10px;
+}
+@media (max-width: 730px) {
+  .sr-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .sr-snapshot {
+    padding: 11px;
+  }
+  .sr-tabs {
+    position: sticky;
+    top: 57px;
+    z-index: 1;
+    background: white;
+  }
+  .sr-tabs button {
+    font-size: 13px;
+    padding-inline: 4px;
+  }
+  .sr-head,
+  .sr-intro {
+    gap: 6px;
+  }
+}
