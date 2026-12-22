@@ -19,7 +19,7 @@ globalThis.AtlasSubscription = (() => {
     );
   }
   // Retain only band provenance, never a raw candle history or user metadata.
-  function observe(item, pack, cutoff) {
+  function inspect(item, pack, cutoff) {
     if (item.provider !== "binance" || item.market !== "perp")
       throw Error("仅支持币安永续");
     const parts = C.frames.map((f) => {
@@ -38,7 +38,7 @@ globalThis.AtlasSubscription = (() => {
       });
     });
     const { price, all } = C.combine(parts, item.step);
-    return {
+    const base = {
       id: item.id,
       step: item.step,
       end: parts[0].end,
@@ -54,6 +54,30 @@ globalThis.AtlasSubscription = (() => {
         })),
       })),
     };
+    return { base, parts };
+  }
+  function observe(item, pack, cutoff) {
+    return inspect(item, pack, cutoff).base;
+  }
+  // Only the digest and coverage leave this transient window. Older and
+  // non-secure browser sessions can still compare the recorded evidence.
+  async function capture(item, pack, cutoff) {
+    const { base, parts } = inspect(item, pack, cutoff);
+    if (globalThis.crypto?.subtle) {
+      base.versions = Object.fromEntries(
+        await Promise.all(
+          parts.map(async ({ frame, rows }) => [
+            frame,
+            {
+              start: rows[0].t,
+              count: rows.length,
+              hash: await AtlasReview.version(rows, item, frame),
+            },
+          ]),
+        ),
+      );
+    }
+    return { base, parts };
   }
   function evaluate(rule, previous, current) {
     if (!accepts(rule) || rule.instrument !== current.id)
@@ -86,6 +110,11 @@ globalThis.AtlasSubscription = (() => {
         close: current.price,
         basis: previous.price,
         total: diff.length,
+        sources: {
+          step: current.step,
+          before: previous.versions,
+          after: current.versions,
+        },
         changes: diff
           .slice(0, 12)
           .map(({ side, low, high, kind, before, after }) => ({
@@ -99,5 +128,94 @@ globalThis.AtlasSubscription = (() => {
       },
     };
   }
-  return { sides, changes, span, grace, accepts, observe, evaluate };
+  // Each side gets its own aligned history. The same 4h window commonly
+  // participates on both sides, even when one 15m candle has changed.
+  async function history(item, sample, read, now = Date.now()) {
+    const { from, t } = sample;
+    if (
+      item.provider !== "binance" ||
+      item.market !== "perp" ||
+      ![from, t].every(
+        (x) => Number.isSafeInteger(x) && x > 0 && x % span === 0,
+      ) ||
+      from >= t ||
+      t - from > 4 * span ||
+      t > now
+    )
+      throw Error("无法核对原始收盘时间");
+    const pending = new Map();
+    async function at(end) {
+      const values = await Promise.all(
+        C.frames.map(async (f) => {
+          const limit = C.boundary(f, end),
+            key = f + "/" + limit;
+          if (!pending.has(key)) pending.set(key, read(f, limit));
+          return [f, await pending.get(key)];
+        }),
+      );
+      return capture(item, Object.fromEntries(values), end);
+    }
+    const [before, after] = await Promise.all([at(from), at(t)]);
+    const delta = R.changes(before.base.all, after.base.all, item.step);
+    return { before, after, delta };
+  }
+  function compare(sample, change, replay) {
+    const sources = sample.sources;
+    const match = replay.delta.find(
+      (d) =>
+        d.side === change.side &&
+        d.kind === change.kind &&
+        d.low === change.low &&
+        d.high === change.high,
+    );
+    const signature = (rows) =>
+      JSON.stringify(
+        rows.map((r) => [r.frame, r.confirmed, ...r.touches.map((x) => x.t)]),
+      );
+    let agrees = !!match;
+    const results = {};
+    for (const side of ["before", "after"]) {
+      const base = replay[side].base,
+        original = sources?.[side];
+      if (
+        base.price !== (side === "before" ? sample.basis : sample.close) ||
+        signature(change[side]) !== signature(match?.[side]?.members ?? [])
+      )
+        agrees = false;
+      results[side] = Object.fromEntries(
+        C.frames.map((f) => {
+          const a = original?.[f],
+            b = base.versions?.[f];
+          let state = "legacy";
+          if (a?.hash && b?.hash)
+            state =
+              sources.step !== base.step ||
+              a.start !== b.start ||
+              a.count !== b.count
+                ? "coverage"
+                : a.hash === b.hash
+                  ? "same"
+                  : "revised";
+          return [f, state];
+        }),
+      );
+    }
+    const states = Object.values(results).flatMap((x) => Object.values(x));
+    const status = ["revised", "coverage", "legacy", "same"].find((k) =>
+      states.includes(k),
+    );
+    return { agrees, status, results };
+  }
+  return {
+    sides,
+    changes,
+    span,
+    grace,
+    accepts,
+    observe,
+    evaluate,
+    capture,
+    history,
+    compare,
+  };
 })();

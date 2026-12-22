@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import "./engine.js";
+import "./service/atlas_service/static/review.js";
 import "./service/atlas_service/static/confluence.js";
 import "./service/atlas_service/static/radar.js";
 import "./service/atlas_service/static/subscription.js";
@@ -90,4 +91,126 @@ test("malformed options, unsupported instruments and missing data fail closed", 
       now,
     ),
   );
+});
+
+const item = { id, step, provider: "binance", market: "perp" };
+function history(frame, end) {
+  const width = AtlasConfluence.spans[frame];
+  const bars = Array.from({ length: 210 + (end - now) / width }, (_, i) => {
+    const t = now - (210 - i) * width,
+      v = i < 210 ? 100 + Math.sin(0.3 * i) * 2 : 112;
+    return {
+      t,
+      end: t + width,
+      o: v,
+      h: v + 1,
+      l: v - 1,
+      c: v,
+      v: 10,
+      closed: true,
+    };
+  });
+  return { instrument_id: id, frame, quality: "ok", bars };
+}
+const interval = { from: now, t: now + S.span };
+async function setup() {
+  const replay = await S.history(item, interval, history);
+  const { sample: outgoing } = S.evaluate(
+    { ...rule, side: "h", change: "loss" },
+    replay.before.base,
+    replay.after.base,
+  );
+  const sample = structuredClone(outgoing);
+  return { sample, replay, d: sample.changes[0] };
+}
+test("two cutoffs load four distinct windows, with reproducible digests", async () => {
+  const { sample, d } = await setup(),
+    calls = new Set();
+  const result = await S.history(item, sample, async (f, end) => {
+    const key = f + end;
+    assert.ok(!calls.has(key));
+    calls.add(key);
+    const data = history(f, end);
+    data.bars.push({
+      t: end,
+      end: end + AtlasConfluence.spans[f],
+      c: 100000,
+      closed: true,
+    });
+    return data;
+  });
+  assert.equal(calls.size, 4);
+  const check = S.compare(sample, d, result);
+  assert.equal(check.status, "same");
+  assert.ok(check.agrees);
+  for (const side of ["before", "after"])
+    for (const part of result[side].parts)
+      assert.equal(
+        part.rows.at(-1).end,
+        AtlasConfluence.boundary(part.frame, result[side].base.end),
+      );
+  assert.equal(sample.sources.before["15m"].count, 210);
+  assert.equal(sample.sources.after["15m"].count, 211);
+  assert.ok(!JSON.stringify(sample).includes('"bars"'));
+});
+test("even a volume-only correction is detected without mutating the alert", async () => {
+  const { sample, d } = await setup(),
+    source = JSON.stringify(sample);
+  const revised = await S.history(item, sample, (f, t) => {
+    const data = history(f, t);
+    if (f === "15m" && t === sample.t) data.bars[5].v++;
+    return data;
+  });
+  const check = S.compare(sample, d, revised);
+  assert.equal(check.status, "revised");
+  assert.equal(check.results.before["15m"], "same");
+  assert.equal(check.results.after["15m"], "revised");
+  assert.equal(check.agrees, true);
+  assert.equal(JSON.stringify(sample), source);
+});
+test("legacy messages compare trigger evidence only; window differences are inconclusive", async () => {
+  const { sample, d, replay } = await setup();
+  delete sample.sources;
+  const r = S.compare(sample, d, replay);
+  assert.equal(r.status, "legacy");
+  assert.equal(r.agrees, true);
+  assert.equal(S.compare({ ...sample, close: 12 }, d, replay).agrees, false);
+  d.before[0].touches[0].t += 1;
+  assert.equal(S.compare(sample, d, replay).agrees, false);
+  const fresh = await setup();
+  const shifted = await S.history(item, fresh.sample, (f, end) => {
+    const data = history(f, end);
+    data.bars.shift();
+    return data;
+  });
+  assert.equal(S.compare(fresh.sample, fresh.d, shifted).status, "coverage");
+});
+test("reject bad history, gap, missing period, wrong symbol and invalid times", async () => {
+  for (const patch of [
+    { frame: "5m" },
+    { instrument_id: "other" },
+    { quality: "gap" },
+    { bars: [] },
+  ]) {
+    await assert.rejects(
+      S.history(item, interval, (f, e) => ({ ...history(f, e), ...patch })),
+    );
+  }
+  for (const t of [now - 1, now, now + 1, now + 5 * S.span, NaN])
+    await assert.rejects(S.history(item, { ...interval, t }, history));
+  await assert.rejects(S.history(item, interval, history, now));
+});
+test("a full hour across both higher-period closes fetches six correct histories", async () => {
+  const calls = [];
+  const from = now - S.span;
+  await S.history(item, { from, t: from + 4 * S.span }, (f, e) => {
+    calls.push(f + e);
+    const data = history(f, now);
+    for (const bar of data.bars) {
+      bar.t += e - now;
+      bar.end += e - now;
+    }
+    return data;
+  });
+  assert.equal(new Set(calls).size, 6);
 });

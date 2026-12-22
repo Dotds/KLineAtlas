@@ -121,6 +121,13 @@ def test_confluence_sampler_delivery_gap_and_revocation(org, monkeypatch):
     asyncio.run(run())
     msgs = inbox()
     assert len(msgs) == 1
+    versions = msgs[0]["sample"]["sources"]
+    for frame in ("15m", "1h", "4h"):
+        assert len(versions["before"][frame]["hash"]) == 64
+        assert versions["before"][frame]["count"] == 210
+        assert (versions["before"][frame] == versions["after"][frame]) == (
+            frame != "15m"
+        )
     m = msgs[0]
     assert m["quiet"] and not m["read"] and m["rule"] == key
     assert m["sample"]["from"] == E and m["sample"]["t"] == E + alerts.SPAN
