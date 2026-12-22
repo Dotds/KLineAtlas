@@ -1,5 +1,13 @@
 # 烛图交付记录
 
+## 工作台 0.10.0-alpha.4 · 多周期共振
+
+[需求与验收](preview/ROADMAP.md) · [使用说明](preview/README.md#多周期共振) · [部署包](preview/KLineAtlas-Desk.zip) · [校验值](preview/SHA256SUMS)
+
+- [计算](service/atlas_service/static/confluence.js)按收盘时刻截断三个周期，按合法报价拆分同向交集。重合区的确认时间取成员确认时间的最大值。双周期与三周期分别计数。[界面](service/atlas_service/static/confluence-ui.js)共用同一份计算结果，提供可隐藏的主图标注、最近价位、全部交集及按区域追溯双触点。
+- [算法测试](confluence.test.mjs)覆盖最小价位、反向区域、分段投票、历史截止与缺柱。[浏览器验收](service/tests/test_desk.py)覆盖窄屏、数据中断与恢复、历史截止、盲盘、延迟响应和撤权。119 项账户测试、87 项 Node 测试和 12 项个人版 Python 测试在本地通过。真实行情预览检查了 BTC 与 ETH 永续及切换品种。没有将行情快照或账户信息写入部署包。
+- 个人体验版用 [构建器](preview/build.py)和[打包器](preview/pack.py)生成 20 个文件，已和待发布目录逐字节核对。账户版更新服务的静态资源路由与工作台文件，不改数据库、账户授权或行情源。保留原有浏览器存储键。回滚可从 [Alpha.3](https://github.com/Dotds/KLineAtlas/tree/bf798a5286b4d6555ebe3f6010c9c80ee74b9fdf) 重建。正式账户部署仍需实地核对登录、权限及行情许可。
+
 ## 工作台 0.10.0-alpha.3 · 信号复盘
 
 [需求和验收](preview/ROADMAP.md) · [复盘口径](preview/README.md) · [静态站点](preview/KLineAtlas-Desk.zip) · [校验值](preview/SHA256SUMS) · [计算与快照测试](review.test.mjs)
