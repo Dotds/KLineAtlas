@@ -1,5 +1,15 @@
 # 烛图交付记录
 
+## 工作台 0.10.0-alpha.6 · 共振订阅与站内消息
+
+[需求](preview/ROADMAP.md) · [使用与口径](preview/README.md#共振订阅与站内消息) · [部署包](preview/KLineAtlas-Desk.zip) · [校验值](preview/SHA256SUMS)
+
+- [统一算法](service/atlas_service/static/subscription.js)在浏览器和账户提醒进程中复用。[后台](service/atlas_service/alerts.py)通过 [Node 入口](service/atlas_service/subscription.cjs)校验历史和提取证据。[个人版](preview/local.js)用前台轮询和本机收件箱。无新运行时依赖和数据库迁移。
+- 账户接口沿用 `POST /api/v1/me/alerts`，模式为 `confluence`，周期固定 `15m`。区域 `side` 取 `all/l/h`，变化 `change` 取 `all/add/gain/loss/drop/replace`。不接受目标价。其余字段见[集成用例](service/tests/test_subscription.py)。授权规则返回 `check.end` 和 `check.pending`，消息包含起止收盘、两端价格、变化总数和各段来源。确认时间采用收盘，触点采用柱起始，时间单位均为毫秒。
+- 2026-12-23 本地通过 125 项账户测试、102 项 Node 测试和 12 项 Python 单元测试。刷新功能调整后另跑工作台 8 项浏览器测试。覆盖[算法](subscription.test.mjs)、[账户隔离和缺口](service/tests/test_subscription.py)、[手机交互](service/tests/test_desk.py)和[个人版](preview/local.test.mjs)。独立构建、分发包及产品规划归档校验通过。
+- 浏览器实测 BTCUSDT 成交推送、14 个合约扫描、草稿与刷新。个人版 24 个静态文件与 ZIP 逐一核对。真实行情验收只覆盖当次访问，触发测试使用隔离夹具。未连接正式身份服务或开通正式后台。
+- 回退前先暂停共振订阅。账户进程和 Web 必须一起切换，回退前备份数据库，保留同源个人站资料。旧版不识别新规则及证据，需要读取这些记录时恢复本版。上一版为 [2b2b1df](https://github.com/Dotds/KLineAtlas/tree/2b2b1df44fa875d7500c0e7e75d87403755aeb48)。
+
 ## 工作台 0.10.0-alpha.5 · 自选共振雷达
 
 [产品范围](preview/ROADMAP.md) · [使用与边界](preview/README.md#自选共振雷达) · [独立部署包](preview/KLineAtlas-Desk.zip) · [校验清单](preview/SHA256SUMS)
