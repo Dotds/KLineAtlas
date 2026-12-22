@@ -55,6 +55,10 @@ async def test_mobile_workspace(org, stub):
             await p.check("#found input")
             await p.get_by_text("预览添加", exact=True).click()
             await p.get_by_text("确认添加", exact=True).click()
+            await p.wait_for_selector(".stock")
+            await p.fill("#filter", "NO-MATCH")
+            assert await p.is_visible("#noMatch")
+            await p.click("#clearFilter")
             await p.click(".stock")
             await p.wait_for_selector("#plots svg")
             for w, h in [(390, 844), (360, 800), (1280, 720), (1440, 900)]:
@@ -71,6 +75,26 @@ async def test_mobile_workspace(org, stub):
                     await p.screenshot(
                         path=os.path.join(os.environ["QA_SHOTS"], str(w) + ".png")
                     )
+            await p.click('#evidence [data-side="h"]')
+            assert await p.input_value("#instrument") == A
+            assert await p.input_value("#mode") == "up_price"
+            assert await p.input_value("#tf") == "15m"
+            assert float(await p.input_value("#target")) == 22.87
+            await p.click("#close")
+            await p.focus("#plots")
+            await p.keyboard.press("ArrowLeft")
+            assert not await p.locator("#evidence [data-side]").count()
+            await p.keyboard.press("Escape")
+            await p.set_viewport_size({"width": 360, "height": 800})
+            await p.get_by_text("解读", exact=True).click()
+            await p.click('#content [data-side="l"]')
+            assert await p.input_value("#mode") == "down_price"
+            assert float(await p.input_value("#target")) == 21.13
+            assert not await p.locator("#rules .cell").count()
+            await p.get_by_text("保存提醒", exact=True).click()
+            await p.wait_for_selector("#rules .cell")
+            await p.click("#close")
+            await p.set_viewport_size({"width": 1440, "height": 900})
             await p.get_by_text("联动", exact=True).click()
             await p.check('[value="1h"]')
             await p.get_by_text("保存到本设备类型").click()
@@ -81,6 +105,7 @@ async def test_mobile_workspace(org, stub):
             await p.get_by_text("开始", exact=True).click()
             await p.wait_for_selector("#plots svg")
             assert not await p.is_visible("#watch")
+            assert not await p.locator("#evidence [data-side]").count()
             await p.get_by_text("锁定判断").click()
             await p.fill("#thought", "研究记录")
             await p.fill("#against", "失效条件")

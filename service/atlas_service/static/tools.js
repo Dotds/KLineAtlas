@@ -89,5 +89,64 @@ globalThis.Workbench = (() => {
     return data.codes;
   }
   const locate = (rows, t) => rows.findIndex((r) => r.t <= t && t < r.end);
-  return { studies, defaults, merge, locate, exchange };
+  // Nearest active zone per side. A wick or a forming close never retires a zone.
+  function levels(zones, price, tick) {
+    if (!(
+      Number.isFinite(price) &&
+      price > 0 &&
+      Number.isFinite(tick) &&
+      tick > 0
+    ))
+      return [];
+    return ["h", "l"].flatMap((side) => {
+      const up = side === "h";
+      let best;
+      for (const z of zones) {
+        if (
+          z.side !== side ||
+          !(z.high >= z.low && z.low > 0 && Number.isFinite(z.high))
+        )
+          continue;
+        const gap =
+          price < z.low ? z.low - price : price > z.high ? price - z.high : 0;
+        if (best && best.gap <= gap) continue;
+        const beyond = up ? price > z.high : price < z.low;
+        const edge = gap === 0 ? (up ? z.high : z.low) : up ? z.low : z.high;
+        // Enter the zone from outside, or take the first tick outside it from within.
+        const ticks = +(edge / tick).toPrecision(14);
+        const n =
+          gap === 0
+            ? up
+              ? Math.floor(ticks) + 1
+              : Math.ceil(ticks) - 1
+            : up
+              ? Math.ceil(ticks)
+              : Math.floor(ticks);
+        const target = +(n * tick).toPrecision(14);
+        best = {
+          ...z,
+          gap,
+          percent: (100 * gap) / price,
+          beyond,
+          mode: up ? "up_price" : "down_price",
+          target:
+            !beyond &&
+            target > 0 &&
+            Number.isSafeInteger(n) &&
+            (up ? target > price : target < price)
+              ? target
+              : null,
+        };
+      }
+      return best ? [best] : [];
+    });
+  }
+  function matchItem(x, term) {
+    return [x.code, x.name].some((v) =>
+      String(v ?? "")
+        .toUpperCase()
+        .includes(term.trim().toUpperCase()),
+    );
+  }
+  return { studies, defaults, merge, locate, exchange, levels, matchItem };
 })();

@@ -34,6 +34,17 @@
           <select aria-label="自选分组" id="group"></select
           ><button id="batch">整理</button>
         </div>
+        <div class="row filter">
+          <input
+            type="search"
+            id="filter"
+            aria-label="在自选中搜索"
+            placeholder="搜索自选代码或名称"
+            autocomplete="off"
+          />
+          <button id="clearFilter" hidden>清除</button>
+        </div>
+        <div id="noMatch" hidden>本组没有匹配的品种</div>
         <div id="items"></div>
       </aside>
       <section id="board">

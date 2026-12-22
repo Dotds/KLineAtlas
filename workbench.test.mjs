@@ -37,3 +37,36 @@ test("legacy exchange strict allowlist", () => {
   assert.deepEqual(exchange(JSON.stringify(v)), v.codes);
   assert.throws(() => exchange(JSON.stringify({ ...v, token: "test" })));
 });
+
+test("level alerts follow the nearest active zone and the first tradable tick", () => {
+  const groups = [
+    { side: "h", low: 104, high: 105 },
+    { side: "l", low: 97.55, high: 98.78 },
+    { side: "h", low: 101.01, high: 102.25 },
+  ];
+  const [h, l] = Workbench.levels(groups, 100, 0.25);
+  assert.equal(h.low, 101.01);
+  assert.equal(h.target, 101.25);
+  assert.equal(l.target, 98.75);
+  assert.equal(l.mode, "down_price");
+  assert.ok(Math.abs(h.percent - 1.01) < 1e-10);
+  assert.equal(Workbench.levels(groups, 102.25, 0.25)[0].target, 102.5);
+  assert.equal(Workbench.levels(groups, 98, 0.25)[1].target, 97.5);
+  assert.equal(Workbench.levels(groups, 102.5, 0.25)[0].target, null);
+  assert.deepEqual(Workbench.levels(groups, 0, 0.25), []);
+  assert.deepEqual(Workbench.levels([], 1, 0.01), []);
+  assert.equal(
+    Workbench.levels(
+      [{ side: "h", low: 0.000003, high: 0.000004 }],
+      0.000002,
+      1e-8,
+    )[0].target,
+    0.000003,
+  );
+});
+test("name or symbol search ignores case and extra spaces", () => {
+  const x = { name: "英伟达", code: "NVDAUSDT" };
+  for (const t of [" nVda ", "伟达", ""])
+    assert.equal(Workbench.matchItem(x, t), true);
+  assert.equal(Workbench.matchItem(x, "BTC"), false);
+});

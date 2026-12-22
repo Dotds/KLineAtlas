@@ -550,3 +550,68 @@ main.full aside {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+
+.filter input {
+  width: 100%;
+  font-size: 13px;
+  background: #f6f8fc;
+  border-color: transparent;
+}
+#noMatch {
+  padding: 28px 0;
+  color: var(--soft);
+  text-align: center;
+}
+.levels {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  margin-block: 10px;
+  color: var(--ink);
+  padding: 0 12px;
+}
+.levels h3 {
+  margin: 10px 0 2px;
+}
+.zone {
+  padding: 9px 0;
+  font-size: 13px;
+}
+.zone + .zone {
+  border-top: 1px solid var(--line);
+}
+.zone .row {
+  margin: 0;
+}
+.zone .grow {
+  font-weight: 650;
+}
+.zone b {
+  display: block;
+  font-size: 14px;
+  letter-spacing: 0.1px;
+}
+.zone .grow::before {
+  content: "";
+  display: inline-block;
+  height: 9px;
+  width: 4px;
+  margin-right: 6px;
+  border-radius: 2px;
+  background: #c78222;
+}
+.zone.support .grow::before {
+  background: #29ab90;
+}
+.zone button {
+  color: var(--blue);
+  background: #f0f5ff;
+  border-radius: 6px;
+  padding: 4px 8px;
+  min-height: 30px;
+  font-size: 12px;
+}
+@media (max-width: 760px) {
+  .zone button {
+    min-height: 44px;
+  }
+}

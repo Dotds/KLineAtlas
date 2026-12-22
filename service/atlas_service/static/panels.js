@@ -703,13 +703,15 @@ async function scan(body) {
   }
   await Promise.all(Array.from({ length: 4 }, next));
 }
-async function alertPanel() {
+async function alertPanel(draft) {
   const ticket = ++modalID,
     epoch = S.epoch;
   const { rules } = await api("me/alerts"),
     { messages } = await api("me/inbox");
   const items = all().filter((x) => x.available);
   if (ticket !== modalID || epoch !== S.epoch) return;
+  if (draft && !items.some((x) => x.id === draft.id))
+    throw Error("请先加入自选");
   panel(
     "提醒与收件箱",
     '<p>以最新成交价或已收盘事件为准。需要服务端提醒进程在线。</p><div id="rules"></div><h3>新建提醒</h3><label>自选<select id="instrument">' +
@@ -756,6 +758,18 @@ async function alertPanel() {
       ],
     ],
   );
+  if (draft) {
+    $("instrument").value = draft.id;
+    $("mode").value = draft.mode;
+    $("tf").value = draft.frame;
+    $("target").value = draft.target;
+    const context = document.createElement("p");
+    context.className = "pill";
+    context.textContent = draft.label + " · 预填价格，核对后保存";
+    $("rules").after(context);
+    $("target").focus({ preventScroll: true });
+    $("target").scrollIntoView({ block: "center" });
+  }
   for (const r of rules) {
     const row = document.createElement("div");
     row.className = "cell";
@@ -1108,6 +1122,7 @@ click("star", () =>
 );
 $("group").onchange = (e) => {
   S.selected = e.target.value;
+  $("filter").value = "";
   renderList();
 };
 guard(init);

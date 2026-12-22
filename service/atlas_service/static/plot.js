@@ -365,7 +365,12 @@ function render() {
   const start = performance.now(),
     q = S.quote,
     p = first();
-  if (q?.quality === "push" && Date.now() - q.t > 15000) q.quality = "stale";
+  if (
+    S.current.provider === "binance" &&
+    ["push", "snapshot"].includes(q?.quality) &&
+    Date.now() - q.t > 15000
+  )
+    q.quality = "stale";
   $("price").textContent = fmt(S.blind ? p.rows.at(-1)?.c : q?.price);
   $("origin").textContent = [
     S.current.provider,
@@ -394,7 +399,8 @@ function render() {
   root.classList.toggle("multiple", S.panes.length > 1);
   root.replaceChildren(...S.panes.map(() => document.createElement("div")));
   $("info").textContent = "";
-  $("evidence").textContent = "暂无可分析的历史";
+  if (!p.rows.length || !can("bars"))
+    $("evidence").textContent = "暂无可分析的历史";
   S.panes.forEach((pane, k) => {
     const el = root.children[k],
       rows =
@@ -500,7 +506,12 @@ function locate(t) {
     el.querySelector(".paneltag").textContent =
       (k || S.panes.length > 1 ? choices[pane.frame] + "  " : "") +
       (!r ? "空档" : S.panes.length > 1 ? fmt(r.c) + " " + barVersion(r) : "");
-    if (k || !r) return;
+    if (k) return;
+    if (!r) {
+      $("info").textContent = "当前时段没有可核对的柱";
+      $("evidence").textContent = "请选择有行情的时段";
+      return;
+    }
     $("info").textContent = [
       time(r.t),
       barVersion(r),
@@ -518,19 +529,25 @@ function locate(t) {
       .filter((e) => e.i <= i)
       .slice(-8)
       .reverse();
+    const prefix = i === rows.length - 1 ? rows : rows.slice(0, i + 1);
+    const active =
+      prefix === rows ? result : AtlasEngine.analyse(prefix, S.current.step);
     const info =
-      i === rows.length - 1
+      prefix === rows
         ? study
-        : AtlasStudies.inspect(
-            rows.slice(0, i + 1),
-            AtlasEngine.analyse(rows.slice(0, i + 1), S.current.step),
-          );
-    $("evidence").innerHTML =
+        : AtlasStudies.inspect(prefix, active, {
+            line: S.line,
+            market: S.current.market,
+          });
+    const levels = util.levels(active.zones, r.c, S.current.step);
+    const html =
       '<div class="card tint"><strong>' +
       esc((r.closed ? "" : "暂 · ") + info.title) +
       "</strong>" +
       esc(info.notes.join(" · ")) +
-      '</div><div class="card">' +
+      "</div>" +
+      levelCard(levels, r) +
+      '<div class="card">' +
       ["sma", "ema", "macd", "dif", "signal", "rsi"]
         .map(
           (x) =>
@@ -543,8 +560,121 @@ function locate(t) {
         .join("") +
       "</div><h3>收盘事件 · 规则 1</h3>" +
       events.map((e) => evidence(e)).join("");
+    if ($("evidence").innerHTML !== html) $("evidence").innerHTML = html;
   });
 }
+function liveLevels() {
+  return (
+    !S.blind &&
+    S.cursor == null &&
+    S.offset == null &&
+    first()?.status === "ok" &&
+    ["notify", "store", "quote", "derive"].every(can) &&
+    all().some((x) => x.id === S.current.id && x.available)
+  );
+}
+function levelCard(levels, r) {
+  const live = liveLevels();
+  const parts = ["h", "l"].map((side) => {
+    const z = levels.find((v) => v.side === side),
+      high = side === "h";
+    const label = high ? "压力" : "支撑";
+    const start =
+      '<div class="zone ' +
+      (high ? "resistance" : "support") +
+      '"><div class="row"><span class="grow">' +
+      label +
+      "</span>";
+    if (!z) return start + "<small>暂无确认区域</small></div></div>";
+    const state = z.beyond
+      ? "越界待确认"
+      : z.gap === 0
+        ? "区间内"
+        : "距离 " +
+          (z.percent < 0.01 ? "&lt;0.01" : z.percent.toFixed(2)) +
+          "%";
+    const action =
+      live && z.target
+        ? '<button type="button" data-side="' +
+          side +
+          '" data-target="' +
+          z.target +
+          '" data-epoch="' +
+          S.epoch +
+          '" aria-label="' +
+          label +
+          '位提醒">设提醒</button>'
+        : "";
+    return (
+      start +
+      "<small>" +
+      state +
+      "</small>" +
+      action +
+      "</div><b>" +
+      fmt(z.low) +
+      " – " +
+      fmt(z.high) +
+      "</b></div>"
+    );
+  });
+  return (
+    '<section class="levels"><h3>最近关键位 · ' +
+    choices[first().frame] +
+    "</h3><small>" +
+    (S.cursor != null || S.offset != null || S.blind ? "历史 · " : "") +
+    (r.closed ? "收盘价 " : "未收盘价 ") +
+    fmt(r.c) +
+    "</small>" +
+    parts.join("") +
+    "</section>"
+  );
+}
+function draftLevel(e) {
+  const b = e.target.closest("button[data-side]");
+  if (!b) return;
+  const data = b.dataset,
+    pane = first(),
+    display = pane?.display;
+  const current = pane?.rows.at(-1);
+  const level =
+    current &&
+    display &&
+    liveLevels() &&
+    util
+      .levels(
+        AtlasEngine.analyse(pane.rows, S.current.step).zones,
+        current.c,
+        S.current.step,
+      )
+      .find((z) => z.side === data.side);
+  if (
+    !liveLevels() ||
+    +data.epoch !== S.epoch ||
+    !level?.target ||
+    level.target !== +data.target
+  ) {
+    tip("图表已变化，请回到最新行情重新查看关键位");
+    return;
+  }
+  guard(() =>
+    alertPanel({
+      id: S.current.id,
+      frame: pane.frame,
+      mode: level.mode,
+      target: level.target,
+      label:
+        (level.side === "h" ? "压力" : "支撑") +
+        (level.gap ? "区边缘" : "区外一档") +
+        " · " +
+        fmt(level.low) +
+        " – " +
+        fmt(level.high),
+    }),
+  );
+}
+$("evidence").addEventListener("click", draftLevel);
+$("content").addEventListener("click", draftLevel);
 function evidence(e) {
   const z = e.zone || e,
     high = z.side === "h";
@@ -801,6 +931,7 @@ function disconnect() {
   S.feed = null;
   clearTimeout(S.retry);
   clearTimeout(S.paint);
+  S.paint = S.retry = null;
 }
 function connectLive() {
   disconnect();
@@ -856,6 +987,8 @@ function connectLive() {
 }
 window.addEventListener("atlas-lock", disconnect);
 window.addEventListener("pagehide", disconnect);
-document.addEventListener("visibilitychange", () =>
-  document.hidden ? disconnect() : connectLive(),
-);
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) return disconnect();
+  if (S.current && !S.locked) render();
+  connectLive();
+});

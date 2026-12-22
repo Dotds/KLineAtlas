@@ -193,6 +193,73 @@ function groupOptions(withAll = true) {
       .join("")
   );
 }
+function visibleStocks() {
+  return [
+    ...$("items").querySelectorAll("button[data-instrument]:not([hidden])"),
+  ];
+}
+function filterList() {
+  const term = $("filter").value;
+  $("clearFilter").hidden = !term;
+  for (const b of $("items").querySelectorAll("[data-instrument]"))
+    b.hidden = !util.matchItem(
+      {
+        code: b.querySelector("strong").textContent,
+        name: b.querySelector("small").textContent,
+      },
+      term,
+    );
+  $("noMatch").hidden =
+    !term.trim() ||
+    !!visibleStocks().length ||
+    !$("items").querySelector("button");
+  document.dispatchEvent(new Event("atlas-list"));
+}
+$("filter").oninput = filterList;
+click("clearFilter", () => {
+  $("filter").value = "";
+  filterList();
+  $("filter").focus();
+});
+document.addEventListener("keydown", (e) => {
+  if (
+    !["ArrowUp", "ArrowDown"].includes(e.key) ||
+    e.altKey ||
+    e.ctrlKey ||
+    e.metaKey ||
+    e.shiftKey ||
+    e.defaultPrevented ||
+    e.isComposing ||
+    S.locked ||
+    S.blind ||
+    S.pen ||
+    dialog.open ||
+    e.target.matches("input,select,textarea,[contenteditable]")
+  )
+    return;
+  const byId = new Map(
+    all()
+      .filter((x) => x.available)
+      .map((x) => [x.id, x]),
+  );
+  const items = visibleStocks()
+    .map((b) => byId.get(b.dataset.instrument))
+    .filter(Boolean);
+  if (!items.length) return;
+  e.preventDefault();
+  if (e.repeat) return;
+  const i = items.findIndex((x) => x.id === S.current?.id);
+  const index =
+    e.key === "ArrowDown"
+      ? (i + 1) % items.length
+      : (i <= 0 ? items.length : i) - 1;
+  if (items[index].id === S.current?.id) return;
+  guard(async () => {
+    await openSymbol(items[index], S.frames, S.line);
+    if (!S.locked && !S.blind)
+      $("items").querySelector(".on")?.scrollIntoView({ block: "nearest" });
+  });
+});
 function renderList() {
   const curr = selected();
   if (!curr) S.selected = "all";
@@ -233,6 +300,7 @@ function renderList() {
   if (!$("items").children.length)
     $("items").innerHTML =
       '<p class="card">还没有自选<br>点击「添加」搜索品种</p>';
+  filterList();
 }
 async function refresh() {
   const data = await api("me/watchlists");
@@ -257,6 +325,7 @@ function wipe() {
   S.undo = [];
   S.shapes = [];
   S.panes = [];
+  $("filter").value = "";
   $("active").hidden = true;
   $("empty").hidden = false;
   $("plots").replaceChildren();
@@ -756,6 +825,7 @@ async function quoteList() {
   const rows = [...$("items").children]
     .filter(
       (b) =>
+        !b.hidden &&
         b.dataset.instrument &&
         b.getBoundingClientRect().top < view.bottom &&
         b.getBoundingClientRect().bottom > view.top,
