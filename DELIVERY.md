@@ -1,5 +1,13 @@
 # 烛图交付记录
 
+## 个人工作台 0.10.0-alpha.10 · 修复共振复盘的周期收盘价
+
+[实现与测试](https://github.com/Dotds/KLineAtlas/commit/13c018e69ba5f808faef5c631809c4ef9998697b) · [使用说明](preview/README.md#共振消息复盘) · [静态包](preview/KLineAtlas-Desk.zip) · [本机包](preview/KLineAtlas-CN.zip) · [校验清单](preview/SHA256SUMS)
+
+- 2026-12-23 在隔离浏览器中复现同一根 4 小时柱旁出现两次不同的 15 分钟收盘价。修复后图上方随周期显示对应收盘价与时间，保留独立的 15 分钟消息对照。只改共用复盘显示，不改变行情来源、权限、订阅或消息格式。
+- 本次检出的根目录与个人版通过 68 项 Node、6 项 Python 测试。新增整点跨窗测试。360 像素隔离页面验证三个周期切换零新增请求、双图无横向溢出、缺柱后重新核对、修订提示及原消息不变。账户浏览器回归已补充断言，仅做语法检查，未运行正式账户或实时行情验收。
+- 运行 `python3 preview/pack.py --check` 验证 26 个静态文件及 5 个本机包文件，在 preview 目录运行 `sha256sum -c SHA256SUMS`。回退可使用 [alpha.9](https://github.com/Dotds/KLineAtlas/tree/ddfadf4dd6970918a3690111716cb560a8128637/preview) 的相应包，保留原站访问范围。
+
 ## 个人工作台 0.10.0-alpha.9 · 长桥沪深只读行情
 
 [实现与测试](https://github.com/Dotds/KLineAtlas/commit/674e841d09d5346af96073558af2b1c5eef665fc) · [本机说明](preview/ASHARE.md) · [本机包](preview/KLineAtlas-CN.zip) · [静态包](preview/KLineAtlas-Desk.zip) · [校验清单](preview/SHA256SUMS)
