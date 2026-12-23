@@ -366,6 +366,104 @@ test("inbox rechecks see repairs and revisions immediately without duplicating w
   assert.equal(calls.length, 20);
 });
 
+test("late or duplicate trades cannot re-arm a price crossing in either direction", async (t) => {
+  storage.clear();
+  globalThis.document = { hidden: false };
+  globalThis.S = { blind: null };
+  t.after(() => {
+    delete globalThis.document;
+    delete globalThis.S;
+    storage.clear();
+  });
+  let clock = 1730000000000, trade;
+  t.mock.method(Date, "now", () => clock);
+  t.mock.method(globalThis, "fetch", async () => Response.json([trade]));
+  const inbox = async () => (await api("me/inbox")).messages;
+  const tick = async (price, time = clock) => {
+    trade = { price: String(price), time };
+    await Trial.poll();
+    clock += 3000; // Beyond the 2.5 second REST cache.
+  };
+  for (const mode of ["up_price", "down_price"])
+    await api("me/alerts", {
+      instrument: "BTCUSDT", mode, price: 100, frame: "15m",
+      quiet: [0, 0], zone: "UTC", repeat: false, cooldown: 1,
+    });
+  const first = clock;
+  await tick(101);
+  await tick(99, first - 1);
+  await tick(101);
+  assert.deepEqual(await inbox(), []);
+  await tick(99);
+  assert.deepEqual((await inbox()).map(m => m.mode), ["down_price"]);
+  await tick(101, clock - 3000); // Must not hide the next real crossing.
+  assert.equal((await inbox()).length, 1);
+  await tick(101);
+  assert.deepEqual((await inbox()).map(m => m.mode), ["up_price", "down_price"]);
+  assert.ok((await api("me/alerts")).rules.every(r => !r.enabled));
+});
+
+test("trade snapshots reject coercion, invalid exchange time and malformed responses", async (t) => {
+  let clock = 1730100000000, body;
+  t.mock.method(Date, "now", () => clock);
+  t.mock.method(globalThis, "fetch", async () => Response.json(body));
+  const quote = async (price, time = clock, wrap = x => [x]) => {
+    body = wrap({ price, time });
+    const data = await api("quotes?instrument_id=ETHUSDT");
+    return data.quotes.ETHUSDT;
+  };
+  for (const bad of [true, [1], "0x20", " 12 ", "1e310", 0, -1]) {
+    clock += 3000;
+    await assert.rejects(quote(bad), /成交价待核对/);
+  }
+  for (const invalid of [() => String(clock), () => clock + 0.5, () => clock + 5001]) {
+    clock += 3000;
+    await assert.rejects(quote("10", invalid()), /成交价待核对/);
+  }
+  clock += 3000;
+  await assert.rejects(quote(10, clock, x => ({0:x})), /成交价待核对/);
+  clock += 3000;
+  assert.equal((await quote("0.000012", clock - 15000)).price, 0.000012);
+  clock += 3000;
+  assert.equal((await quote(10, clock - 15001)).quality, "stale");
+});
+
+test("an older REST reply cannot refresh a stale push or override a newer one", async (t) => {
+  let clock = 1730200000000;
+  const start = clock;
+  t.mock.method(Date, "now", () => clock);
+  t.mock.method(globalThis, "fetch", async () =>
+    Response.json([{ price: "21", time: start - 1 }]));
+  const { WebSocket, location } = globalThis;
+  globalThis.location = { href: "https://test.invalid/" };
+  globalThis.WebSocket = class { close() {} };
+  t.after(() => {
+    globalThis.WebSocket = WebSocket;
+    if (location) globalThis.location = location;
+    else delete globalThis.location;
+  });
+  const feed = new Trial.Feed("/live?instrument_id=SOLUSDT&frame=15m");
+  t.after(() => feed.close());
+  const send = price => feed.socket.onmessage({data:JSON.stringify({
+    stream:"solusdt@aggTrade",
+    data:{s:"SOLUSDT",e:"aggTrade",E:clock,T:clock,p:price,q:"1",a:1,m:false},
+  })});
+  const read = async () => (await api("quotes?instrument_id=SOLUSDT")).quotes.SOLUSDT;
+  send("22.5");
+  clock += 11000;
+  assert.equal((await read()).price, 22.5);
+  clock = start + 15000;
+  assert.equal((await read()).quality, "push");
+  clock += 1;
+  const stale = await read();
+  assert.equal(stale.quality, "stale");
+  assert.equal(stale.t, start);
+  send("0x20");
+  assert.equal((await read()).quality, "stale");
+  send("23");
+  assert.equal((await read()).price, 23);
+});
+
 test("forced history reads share in-flight requests and respect exchange backoff", async (t) => {
   t.mock.method(Date, "now", () => 1728086500000);
   const path = "/api/v1/bars?instrument_id=BTCUSDT&frame=1h&before=1728086400000";

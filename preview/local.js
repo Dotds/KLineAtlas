@@ -138,24 +138,32 @@ globalThis.Trial = (() => {
   const trades = new Map();
   async function quote(id) {
     valid(id);
-    const hit = trades.get(id);
-    if (hit && timeMS() - hit.t < 10000) return hit;
-    const raw = (await request("trades?symbol=" + id + "&limit=1", 2500))?.[0];
+    const hit = trades.get(id), started = timeMS();
+    if (hit && hit.t <= started + 5000 && started - hit.t < 10000) return hit;
+    const rows = await request("trades?symbol=" + id + "&limit=1", 2500);
+    const raw = Array.isArray(rows) && rows.length === 1 && rows[0];
+    const now = timeMS();
     if (
       !raw ||
-      !(+raw.price > 0) ||
-      !(raw.time > 0 && raw.time <= timeMS() + 5000)
+      !AtlasPerps.positive(raw.price) ||
+      !Number.isSafeInteger(raw.time) ||
+      raw.time <= 0 ||
+      raw.time > now + 5000
     )
       fail("成交价待核对");
-    const x = {
-      price: +raw.price,
-      t: raw.time,
-      clock: "trade",
-      basis: "last",
-      quality: timeMS() - raw.time > 15000 ? "stale" : "snapshot",
-    };
-    if ((trades.get(id)?.t || 0) > x.t) return trades.get(id);
-    return x;
+    // A push can arrive while REST is in flight. Compare exchange timestamps,
+    // then age the winner without reviving a cached push on a late response.
+    const push = trades.get(id);
+    const latest = push && push.t >= raw.time && push.t <= now + 5000
+      ? push
+      : {
+          price: Number(raw.price),
+          t: raw.time,
+          clock: "trade",
+          basis: "last",
+          quality: "snapshot",
+        };
+    return now - latest.t > 15000 ? { ...latest, quality: "stale" } : latest;
   }
   async function bars(id, frame, before, revalidate = false) {
     if (csvs.has(id)) {
@@ -739,6 +747,8 @@ globalThis.Trial = (() => {
           } else if ("price" in a) {
             const t = await quote(a.instrument);
             if (t.quality === "stale") throw Error();
+            // Do not let duplicate or delayed trades move the crossing baseline.
+            if (old && t.t <= old.t) continue;
             sample = { price: t.price, t: t.t };
             hit =
               a.mode === "up_price"

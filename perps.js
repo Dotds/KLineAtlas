@@ -29,7 +29,8 @@ globalThis.AtlasPerps=(()=>{
     return key.slice(0,-2);
   }
   const tick=s=>contracts.get(s)?.tick??.01;
-  const positive=x=>['string','number'].includes(typeof x)&&Number.isFinite(+x)&&+x>0;
+  const positive=x=>(typeof x==='number'||(typeof x==='string'&&/^\d+(?:\.\d+)?$/.test(x)))&&
+    Number.isFinite(+x)&&+x>0;
   const recent=(t,n,age=15000)=>Number.isSafeInteger(t)&&t>=n-age&&t<=n+5000;
   function snapshots(rows,now=Date.now()){
     if(!Array.isArray(rows))throw Error('缺少合约行情');
@@ -187,5 +188,5 @@ globalThis.AtlasPerps=(()=>{
     load();
     return ()=>{closed=true;clear()};
   }
-  return {keys,contracts,has,available,discover,enroll,lookup,forget,tick,pair,topics,barsPath,packet,apply,parseBars,snapshots,connect,subscribe};
+  return {keys,contracts,has,available,discover,enroll,lookup,forget,tick,pair,topics,barsPath,positive,packet,apply,parseBars,snapshots,connect,subscribe};
 })();
