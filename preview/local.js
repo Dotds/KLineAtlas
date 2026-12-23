@@ -86,7 +86,10 @@ globalThis.Trial = (() => {
   const requests = new Map(),
     recent = new Map();
   let blocked = 0;
-  async function request(path, ttl = 500) {
+  async function request(path, ttl = 500, revalidate = false) {
+    // A review must not compare the original alert with its own cached response.
+    // Keep in-flight deduplication and the exchange cooldown even on retry.
+    if (revalidate) recent.delete(path);
     const cached = recent.get(path);
     if (cached && cached.until > timeMS()) return cached.body;
     if (requests.has(path)) return requests.get(path);
@@ -154,7 +157,7 @@ globalThis.Trial = (() => {
     if ((trades.get(id)?.t || 0) > x.t) return trades.get(id);
     return x;
   }
-  async function bars(id, frame, before) {
+  async function bars(id, frame, before, revalidate = false) {
     if (csvs.has(id)) {
       const file = csvs.get(id);
       if (frame !== file.frame) fail("请重新导入此周期");
@@ -175,6 +178,7 @@ globalThis.Trial = (() => {
         "&limit=499" +
         (before ? "&endTime=" + (before - 1) : ""),
       before ? 90000 : 4000,
+      revalidate,
     );
     if (!raw.length) fail("无该时段历史");
     const data = AtlasFeed.history(raw, frame)
@@ -430,7 +434,8 @@ globalThis.Trial = (() => {
         authz_version: 1,
         session: "contract",
       };
-    if (path === "bars") return bars(id, frame, Number(q.get("before")));
+    if (path === "bars")
+      return bars(id, frame, Number(q.get("before")), h["Cache-Control"] === "no-cache");
     if (path === "depth") {
       valid(id);
       const book = await request("depth?symbol=" + id + "&limit=5");
@@ -857,7 +862,7 @@ globalThis.Trial = (() => {
   function profile() {
     panel(
       "个人体验 · 0.10.0-alpha.7",
-      '<div class="card tint"><strong>仅保存在这台设备</strong><p>自选、画线、提醒和笔记保存在当前浏览器。没有连接多人账户服务。清理站点数据会移除本机记录。</p></div><p>BTC、黄金和美股相关代码对应币安 USDT 永续合约。无法连接时保留空图，不替换行情。前台提醒依赖网络和当前页面。</p><p>按 ↑ ↓ 切换筛选后的自选。涨跌幅来自合约 24 小时统计，更新时点可能与最新成交不同。鼠标停在榜单上时先固定顺序。</p><p>点「解读」查看关键位，回到「最新」可预填提醒。先核对触发价，再点保存。盲盘期间会暂停行情与提醒。</p><p>用「信号复盘」按区域核查突破、跌破。选择「回看确认」，拖动进度条逐根检查。只统计完整的 10 根收盘柱。</p><p>打开「多周期共振」，对照 15 分钟、1 小时、4 小时的支撑和压力。点价格区间可看两个触点。三周期数据不齐时暂停标注，CSV 与盲盘不参与。</p><p>「共振雷达」可扫描整个自选组，按收盘对比变化。前台跟踪在关闭面板后停止。展开某一行可核对来源、查看 K 线或预填价格提醒。</p><p>点「订阅共振」并保存后，可关闭雷达继续前台核对。切到后台、进入盲盘或刷新后，恢复时从新基准开始。到「提醒」展开站内消息，点「共振复盘」对照变化前后的历史 K 线、周期和触点。新消息可核对历史修订。</p>',
+      '<div class="card tint"><strong>仅保存在这台设备</strong><p>自选、画线、提醒和笔记保存在当前浏览器。没有连接多人账户服务。清理站点数据会移除本机记录。</p></div><p>BTC、黄金和美股相关代码对应币安 USDT 永续合约。无法连接时保留空图，不替换行情。前台提醒依赖网络和当前页面。</p><p>按 ↑ ↓ 切换筛选后的自选。涨跌幅来自合约 24 小时统计，更新时点可能与最新成交不同。鼠标停在榜单上时先固定顺序。</p><p>点「解读」查看关键位，回到「最新」可预填提醒。先核对触发价，再点保存。盲盘期间会暂停行情与提醒。</p><p>用「信号复盘」按区域核查突破、跌破。选择「回看确认」，拖动进度条逐根检查。只统计完整的 10 根收盘柱。</p><p>打开「多周期共振」，对照 15 分钟、1 小时、4 小时的支撑和压力。点价格区间可看两个触点。三周期数据不齐时暂停标注，CSV 与盲盘不参与。</p><p>「共振雷达」可扫描整个自选组，按收盘对比变化。前台跟踪在关闭面板后停止。展开某一行可核对来源、查看 K 线或预填价格提醒。</p><p>点「订阅共振」并保存后，可关闭雷达继续前台核对。切到后台、进入盲盘或刷新后，恢复时从新基准开始。到「提醒」展开站内消息，点「共振复盘」对照变化前后的历史 K 线、周期和触点。点「重新核对」可刷新历史，检查新消息发出后有无修订。</p>',
       [
         ["导入 CSV", importFile],
         [

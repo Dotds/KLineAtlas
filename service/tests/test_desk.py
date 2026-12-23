@@ -729,9 +729,16 @@ async def test_mobile_subscription_evidence(org, stub, monkeypatch):
             )
             await button("4 小时")
             assert "使用同一根" in await p.inner_text(".sr-body")
+            revision = True
+            await button("重新核对")
+            await p.wait_for_selector(".sr-plot svg")
+            assert "行情有修订" in await p.inner_text(".sr-status")
+            assert await p.inner_text('.sr-tabs [aria-pressed="true"]') == "4 小时"
+            assert await p.locator("#panel").evaluate(
+                "el=>el.scrollWidth<=el.clientWidth+1"
+            )
             await button("返回收件箱")
             assert await p.input_value("#cooldown") == "35"
-            revision = True
             await p.set_viewport_size({"width": 1280, "height": 840})
             await button("共振复盘")
             await p.wait_for_selector(".sr-plot svg")

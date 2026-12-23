@@ -61,7 +61,7 @@ const SubscriptionReview = (() => {
     if (!SubscriptionUI.allowed(item)) throw denied();
     return item;
   }
-  async function open(message, d, origin) {
+  async function open(message, d, origin, frame) {
     if (S.locked || S.blind || !dialog.open || S.me?.role === "auditor") return;
     clear();
     const root = div("sub-compare"),
@@ -70,6 +70,7 @@ const SubscriptionReview = (() => {
     root.id = "subComparison";
     const s = (active = {
       root,
+      frame,
       id: message.instrument || message.symbol,
       version: S.version,
       modal: modalID,
@@ -82,6 +83,16 @@ const SubscriptionReview = (() => {
         clear();
         dialog.scrollTop = scroll;
         origin.focus({ preventScroll: true });
+      },
+      "cf-secondary",
+    );
+    const retry = btn(
+      "重新核对",
+      () => {
+        if (!valid(s)) return;
+        clear();
+        dialog.scrollTop = scroll;
+        return open(message, d, origin, s.frame);
       },
       "cf-secondary",
     );
@@ -113,6 +124,9 @@ const SubscriptionReview = (() => {
         async (frame, before) => {
           const data = await api(
             "bars?" + query({ instrument_id: s.id, frame, before }),
+            undefined,
+            "GET",
+            { "Cache-Control": "no-cache" },
           );
           if (!valid(s)) throw new DOMException("closed", "AbortError");
           if (data.authz_version !== s.version) throw denied();
@@ -122,7 +136,10 @@ const SubscriptionReview = (() => {
       if (!valid(s)) return;
       const current = await authorize(s);
       if (current.step !== item.step) throw Error("合约报价步长已变化");
-      if (valid(s)) show(s, body, replay, message.sample, d);
+      if (valid(s)) {
+        show(s, body, replay, message.sample, d);
+        head.append(retry);
+      }
     } catch (e) {
       if (!valid(s)) return;
       if (e.status === 401 || e.status === 403) {
@@ -136,15 +153,7 @@ const SubscriptionReview = (() => {
       body.replaceChildren(
         div("sr-status sr-coverage", "历史待核 · " + e.message),
         div("sr-note", "保留原消息，本次无法判断历史是否修订。"),
-        btn(
-          "重新核对",
-          () => {
-            clear();
-            dialog.scrollTop = scroll;
-            return open(message, d, origin);
-          },
-          "cf-secondary",
-        ),
+        retry,
       );
     }
   }
@@ -172,6 +181,7 @@ const SubscriptionReview = (() => {
     const controls = new Map();
     function select(f) {
       if (!valid(s)) return;
+      s.frame = f;
       s.observer?.disconnect();
       s.observer = new ResizeObserver((entries) => {
         for (const { target } of entries)
@@ -267,7 +277,7 @@ const SubscriptionReview = (() => {
     const altered = (f) =>
       d.before.some((x) => x.frame === f) !==
       d.after.some((x) => x.frame === f);
-    select(C.frames.find(altered) || C.frames.find(involved) || "15m");
+    select(s.frame || C.frames.find(altered) || C.frames.find(involved) || "15m");
   }
   function draw(el, part, member, d, indices) {
     const rows = part.rows,

@@ -258,3 +258,51 @@ test("front-only subscription shares aligned closes, waits on gaps, and pauses o
   assert.equal((await inbox()).length, 1);
   assert.equal((await rules())[0].check.end, E + span);
 });
+
+test("inbox rechecks see repairs and revisions immediately without duplicating windows", async (t) => {
+  const item = (await api("me/watchlists")).groups[0].items.find(x => x.id === "ETHUSDT");
+  const from = 1728000000000, interval = { from, t: from + 900000 };
+  let gap = true, volume = 10;
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (url) => {
+    const q = new URL(url).searchParams, frame = q.get("interval");
+    const end = Number(q.get("endTime")) + 1, width = AtlasConfluence.spans[frame];
+    calls.push(frame + "/" + end);
+    const rows = Array.from({ length: 150 }, (_, i) => {
+      const start = end - (150 - i) * width;
+      return [start, 100, 101, 99, 100, frame === "4h" ? volume : 10, start + width - 1];
+    });
+    return Response.json(gap && frame === "4h" ? rows.slice(0, -1) : rows);
+  });
+  const read = (frame, before, fresh = true) => Trial.handle(
+    "GET", "/api/v1/bars?" + new URLSearchParams({ instrument_id: item.id, frame, before }),
+    undefined, fresh ? { "Cache-Control": "no-cache" } : {},
+  );
+  const check = () => AtlasSubscription.history(item, interval, read);
+  await assert.rejects(check(), /缺少最近收盘柱/);
+  gap = false;
+  const repaired = await check();
+  assert.equal(repaired.after.parts[2].rows.length, 150);
+  volume++;
+  const updated = await check();
+  assert.notEqual(repaired.before.base.versions["4h"].hash, updated.before.base.versions["4h"].hash);
+  assert.equal(calls.length, 12);
+  assert.equal(new Set(calls).size, 4);
+  assert.equal((await read("4h", from, false)).bars[0].v, volume);
+  assert.equal(calls.length, 12);
+});
+
+test("forced history reads share in-flight requests and respect exchange backoff", async (t) => {
+  t.mock.method(Date, "now", () => 1728086500000);
+  const path = "/api/v1/bars?instrument_id=BTCUSDT&frame=1h&before=1728086400000";
+  const read = () => Trial.handle("GET", path, undefined, { "Cache-Control": "no-cache" });
+  let calls = 0;
+  t.mock.method(globalThis, "fetch", async () => {
+    calls++;
+    return new Response(null, { status: 429 });
+  });
+  const results = await Promise.allSettled([read(), read()]);
+  assert.ok(results.every(r => r.status === "rejected" && r.reason.status === 503));
+  await assert.rejects(read(), /限制访问/);
+  assert.equal(calls, 1);
+});
