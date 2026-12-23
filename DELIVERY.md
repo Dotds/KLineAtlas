@@ -1,5 +1,14 @@
 # 烛图交付记录
 
+## 工作台 0.10.0-alpha.7 · 共振消息复盘与历史刷新
+
+[验收条件](preview/ROADMAP.md) · [使用说明](preview/README.md#共振消息复盘) · [部署包](preview/KLineAtlas-Desk.zip) · [校验值](preview/SHA256SUMS)
+
+- 沿用 [2f055cd 的双图复盘](https://github.com/Dotds/KLineAtlas/commit/2f055cd26d0be24d577a78135b2e71ea62bf2453)。[本次修复](https://github.com/Dotds/KLineAtlas/commit/79a769b8775f97aef23ad30d1ec358b058ac0a54)解决个人版重复使用 90 秒内旧历史导致补柱和修订不可见的问题。复盘成功或失败均可重新核对，保留所选周期。沿用原有收盘截断、权限检查和限流退避。
+- 2026-12-23 先复现补齐后仍提示缺柱，再通过 61 项 Node 测试（本次检出的根目录测试及个人版）和 1 项 Python 分发校验。参见[缓存与并发](preview/local.test.mjs)及[版本对照](subscription.test.mjs)。用 `python3 preview/pack.py --check` 核对 25 个文件，再在 preview 目录执行 `sha256sum -c SHA256SUMS`。
+- 360 像素浏览器隔离测试通过。测试中基准、首次复盘、缺柱和恢复四轮各读取 4 个不同窗口，恢复后显示双图及修订，4 小时仍选中，原消息不变，无横向溢出。另用独立构建检查 BTCUSDT 成交与 24 小时推送。测试夹具不在发布包中。
+- [账户端窄屏测试](service/tests/test_desk.py)增补刷新断言，本轮仅检查 Python 语法，未运行 PostgreSQL 集成套件或正式环境验收。无数据库迁移。个人版回退可从上方 2f055cd 重建，保留同源存储与原访问范围，回退后可能再次命中旧缓存。
+
 ## 工作台 0.10.0-alpha.6 · 共振订阅与站内消息
 
 [需求](preview/ROADMAP.md) · [使用与口径](preview/README.md#共振订阅与站内消息) · [部署包](preview/KLineAtlas-Desk.zip) · [校验值](preview/SHA256SUMS)
