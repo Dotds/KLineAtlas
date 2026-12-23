@@ -1,5 +1,14 @@
 # 烛图交付记录
 
+## 个人工作台 0.10.0-alpha.9 · 长桥沪深只读行情
+
+[实现与测试](https://github.com/Dotds/KLineAtlas/commit/674e841d09d5346af96073558af2b1c5eef665fc) · [本机说明](preview/ASHARE.md) · [本机包](preview/KLineAtlas-CN.zip) · [静态包](preview/KLineAtlas-Desk.zip) · [校验清单](preview/SHA256SUMS)
+
+- 2026-12-23 新增个人版「A 股」入口。静态页生成地址，本机服务用长桥报价与 K 线订阅读取指数、个股，按来源时间标记快照、推送和滞后。未配置时留空。沿用原有币安永续、分时与结构分析，未改正式服务或数据库。
+- 本次检出的根目录与个人版测试有 67 项 Node、17 项 Python 通过。含 [前台检查](preview/ashare.test.mjs)及[网关合约](test_ashare.py)。静态浏览器核对指数入口及 603728.SH 地址生成。从本机包解压启动隔离回环测试，验证资源、拒绝跨源和无凭据空报价。行情夹具仅在测试中使用。
+- 运行 `python3 preview/pack.py --check` 验证 26 个静态文件与 5 个本机包文件，再到 preview 目录执行 `sha256sum -c SHA256SUMS`。本机包包含静态压缩包。长桥 SDK 需在本机另装，未分发密钥、私有站点配置或行情记录。
+- 尚未使用授权账户验收真实推送、延迟与交易日历，未运行正式环境验收。回退可停止本机进程，从 [alpha.8](https://github.com/Dotds/KLineAtlas/tree/acdf3931f61c3304f8d84235ba18390a9f993c03/preview) 重建静态版，保持原访问范围。
+
 ## 个人工作台 0.10.0-alpha.8 · 共振订阅补柱重试
 
 [验收条件](preview/ROADMAP.md) · [代码与回归测试](https://github.com/Dotds/KLineAtlas/commit/05af31be0d8703012e8255fa445c44e101dec01d) · [说明](preview/README.md#共振订阅与站内消息) · [部署包](preview/KLineAtlas-Desk.zip) · [校验清单](preview/SHA256SUMS)
