@@ -1,5 +1,13 @@
 # 烛图交付记录
 
+## 个人工作台 0.10.0-alpha.11 · 修复币安缺失成交量被当作零成交
+
+[实现与回归测试](https://github.com/Dotds/KLineAtlas/commit/b26e5d8b14824b6c63620f9cda82dfa8742f4d0b) · [验收条件](preview/ROADMAP.md) · [静态包](preview/KLineAtlas-Desk.zip) · [本机包](preview/KLineAtlas-CN.zip) · [校验清单](preview/SHA256SUMS)
+
+- 2026-12-23 复现币安 K 线中空值、空串、布尔值和数组经数值转换后被当作有效行情。历史与推送现在共用价格和成交量校验，保留真实零成交。个人版不再接收事件时间或收盘标识异常的 K 线。
+- 隔离测试中，补柱后缺量时两条订阅仍待核，无新消息。恢复后从原基准核对，单次规则仅命中一次。复盘拒绝缺量，立即重查可接受有效零成交。无效推送被丢弃，下一根有效收盘可正常接收。
+- 本次检出的根目录与个人版 70 项 Node、6 项 Python 测试通过。解包复测 17 项通过。运行 `python3 preview/pack.py --check` 逐项核对 26 个静态文件、5 个本机包文件，再到 preview 目录执行 `sha256sum -c SHA256SUMS`。静态包仅 feeds.js、local.js 变化，未更改界面、账户环境或存储。未现场验收实时行情和正式登录。回退使用 [alpha.10](https://github.com/Dotds/KLineAtlas/tree/616ab6b5590196fd61ec81c98987eff6cfaa84e2/preview) 对应包。
+
 ## 个人工作台 0.10.0-alpha.10 · 修复共振复盘的周期收盘价
 
 [实现与测试](https://github.com/Dotds/KLineAtlas/commit/13c018e69ba5f808faef5c631809c4ef9998697b) · [使用说明](preview/README.md#共振消息复盘) · [静态包](preview/KLineAtlas-Desk.zip) · [本机包](preview/KLineAtlas-CN.zip) · [校验清单](preview/SHA256SUMS)
