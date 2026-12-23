@@ -234,11 +234,18 @@ test("front-only subscription shares aligned closes, waits on gaps, and pauses o
   clock += 20000;
   await Trial.poll();
   assert.equal(calls, 6);
-  clock += 81000;
+  clock += 39999;
+  await Trial.poll();
+  assert.equal(calls, 6);
+  assert.deepEqual(await inbox(), []);
+  clock += 1;
   await Trial.poll();
   await Trial.poll();
   const mail = await inbox(),
     [r, other] = await rules();
+  // Both pending rules share one fresh set of windows at exactly 60s.
+  assert.equal(calls, 9);
+  assert.deepEqual(other.check, { end: E + span, pending: false });
   assert.equal(mail.length, 1);
   assert.equal(mail[0].sample.from, E);
   assert.equal(mail[0].sample.sources.before["15m"].count, 210);
@@ -257,6 +264,55 @@ test("front-only subscription shares aligned closes, waits on gaps, and pauses o
   await Trial.poll();
   assert.equal((await inbox()).length, 1);
   assert.equal((await rules())[0].check.end, E + span);
+});
+
+test("pending retries share failures for one poll and keep contracts separate", async (t) => {
+  storage.clear();
+  const end = 1728086400000;
+  let clock = end + 10000;
+  globalThis.document = { hidden: false };
+  globalThis.S = { blind: null };
+  t.after(() => {
+    delete globalThis.document;
+    delete globalThis.S;
+    storage.clear();
+  });
+  t.mock.method(Date, "now", () => clock);
+  const reads = [];
+  t.mock.method(globalThis, "fetch", async (url) => {
+    const q = new URL(url).searchParams,
+      id = q.get("symbol"),
+      f = q.get("interval"),
+      width = AtlasConfluence.spans[f],
+      stop = Number(q.get("endTime")) + 1;
+    reads.push(id + "/" + f);
+    const gap = f === "1h" && (id === "ETHUSDT" || clock < end + 130000);
+    return Response.json(Array.from({ length: gap ? 139 : 140 }, (_, i) => {
+      const start = stop - (140 - i) * width;
+      return [start, 100, 101, 99, 100, 10, start + width - 1];
+    }));
+  });
+  const path = "me/alerts";
+  for (const [instrument, side] of [
+    ["BTCUSDT", "l"], ["ETHUSDT", "h"], ["BTCUSDT", "h"],
+  ]) {
+    await api(path, {
+      instrument, side, frame: "15m", mode: "confluence", change: "all",
+      quiet: [0, 0], zone: "UTC", repeat: true, cooldown: 1,
+    });
+  }
+  for (let i = 0; i < 3; i++) {
+    reads.length = 0;
+    await Trial.poll();
+    assert.equal(reads.length, 6);
+    assert.equal(new Set(reads).size, 6);
+    for (const rule of (await api(path)).rules) {
+      const pending = i < 2 || rule.instrument === "ETHUSDT";
+      assert.deepEqual(rule.check, { pending, end: pending ? null : end });
+    }
+    assert.deepEqual((await api("me/inbox")).messages, []);
+    clock += 60000;
+  }
 });
 
 test("inbox rechecks see repairs and revisions immediately without duplicating windows", async (t) => {
