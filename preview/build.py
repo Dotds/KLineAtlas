@@ -20,7 +20,7 @@ for name in [
     copyfile(root / name, out / name)
 for name in ["tools.js", "desk.css", "review.js", "review-ui.js", "confluence.js", "confluence-ui.js", "radar.js", "radar-ui.js", "subscription.js", "subscription-ui.js", "subscription-review.js"]:
     copyfile(src / name, out / name)
-for name in ["local.js", "market.js", "trial.css"]:
+for name in ["local.js", "market.js", "ashare.js", "trial.css"]:
     copyfile(root / "preview" / name, out / name)
 
 
@@ -49,7 +49,7 @@ patch(
         ('href="/" id="user"', 'href="#profile" id="user"'),
         (
             '<script src="/static/account.js"></script>',
-            '<link rel="stylesheet" href="./trial.css"><script src="./instruments.js"></script><script src="./feeds.js"></script><script src="./perps.js"></script><script src="./market.js"></script><script src="./local.js"></script>',
+            '<link rel="stylesheet" href="./trial.css"><script src="./instruments.js"></script><script src="./feeds.js"></script><script src="./perps.js"></script><script src="./market.js"></script><script src="./ashare.js"></script><script src="./local.js"></script>',
         ),
         (
             '<div id="origin"></div>',
@@ -76,8 +76,17 @@ patch(
     ],
 )
 patch(
+    "confluence-ui.js",
+    [('S.current.provider !== "csv"', 'S.current.provider === "binance"')],
+)
+patch(
     "plot.js",
     [
+        ('normal && ["筛选", scanPanel]', 'normal && ["A 股", AShare.open], normal && ["筛选", scanPanel]'),
+        ("function controls() {", "function controls() {\n  if (AShare.active()) return AShare.controls();"),
+        ("async function update() {", "async function update() {\n  if (AShare.active()) return;"),
+        ("async function load(p, earlier = false) {", "async function load(p, earlier = false) {\n  if (AShare.active()) return;"),
+        ("function connectLive() {\n  disconnect();", "function connectLive() {\n  disconnect();\n  if (AShare.active()) return AShare.connect();"),
         ("new EventSource(", "new Trial.Feed("),
         (
             'item.kind === "perpetual" ? " 永续" : " 正股"',
@@ -89,7 +98,7 @@ patch(
         ),
         (
             '  const root = $("plots");',
-            '  Trial.connection(p, S.blind);\n  const root = $("plots");',
+            '  if (AShare.active()) AShare.describe(p); else Trial.connection(p, S.blind);\n  const root = $("plots");',
         ),
         (
             '    else p.status = "offline";',
@@ -132,12 +141,12 @@ panels = (
     .replace("guard(init);", "Trial.install();guard(init);")
     .replace("  setInterval(() => guard(quoteList), 12000);", "")
     .replace("  guard(quoteList);", "")
-    .replace("if (x) await openSymbol(x);", "if (x) await openSymbol(x);")
+    .replace("if (x) await openSymbol(x);", "const cn = AShare.initial();\n  if (cn) await openSymbol(cn, ['15m']);\n  else if (x) await openSymbol(x);")
     .replace("  setInterval(sync, 2500);", "  setInterval(sync, 3000);")
     .replace(
         "  setInterval(() => guard(update), 5000);",
         "  setInterval(() => guard(update), 12000);",
     )
 )
-assert "guard(quoteList)" not in panels and "Trial.install()" in panels
+assert "guard(quoteList)" not in panels and "Trial.install()" in panels and "AShare.initial()" in panels
 (out / "panels.js").write_text(panels)

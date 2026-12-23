@@ -194,3 +194,15 @@
     font-size: 16px;
   }
 }
+.cn-view { font-size: 16px; line-height: 1.6; }
+.cn-view .cn-meta { display: flex; flex-wrap: wrap; justify-content: space-between; }
+.cn-meta span, #cnNote { color: #92540b; font-size: 14px; }
+#cnIndices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 16px 0; }
+#cnIndices button { padding: 12px; text-align: left; border: 1px solid #dfe5ef; font-size: 16px; background: white; }
+#cnIndices small { display: block; font-size: 14px; margin-top: 5px; }
+#cnIndices [aria-pressed=true] { color: #2449b4; background: #eff4ff; border-color: #7695ed; }
+.cn-view .row { margin: 8px 0; }
+.cn-view input { min-width: 0; flex: 1; font-size: 14px; }
+.cn-view a { font-size: 14px; color: #2850bd; text-decoration: underline; }
+.cn-view .row button { min-width: 60px; white-space: nowrap; }
+.cn-view p { font-size: 14px; }
