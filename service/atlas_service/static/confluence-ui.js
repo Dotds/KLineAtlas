@@ -81,9 +81,14 @@ const ConfluenceUI = (() => {
       throw Error(qualities[pane.status] || "行情待核对");
     }
     const prior = cache.get(frame);
-    if (prior?.end === end && Date.now() < prior.until) return prior.part;
+    const sameWindow = prior?.end === end;
+    if (sameWindow && prior.part && Date.now() < prior.until) return prior.part;
     let part;
-    if (pane?.status === "ok" && pane.rows.length >= C.warmup) {
+    // Keep a failed recheck pending until this window is verified by the
+    // source. Otherwise the next automatic retry can revive the old chart.
+    if (slot.recheck) cache.set(frame, { end, pending: true });
+    const requireSource = slot.recheck || (sameWindow && prior.pending);
+    if (!requireSource && pane?.status === "ok" && pane.rows.length >= C.warmup) {
       if (slot.continuous || !slot.history) {
         try {
           part = inspect(slot, frame, pane.rows, "ok");
@@ -97,7 +102,12 @@ const ConfluenceUI = (() => {
       if (slot.continuous || slot.history) args.before = end;
       let data;
       try {
-        data = await api("bars?" + query(args));
+        data = await api(
+          "bars?" + query(args),
+          undefined,
+          "GET",
+          slot.recheck ? { "Cache-Control": "no-cache" } : {},
+        );
       } catch (error) {
         if (live(slot) && (error.status === 401 || error.status === 403)) {
           wipe();
@@ -158,6 +168,19 @@ const ConfluenceUI = (() => {
       Date.now() + (slot.result ? (slot.continuous ? 180000 : 60000) : 15000);
     display(slot);
   }
+  function windowKey(history, continuous, cutoff) {
+    return [
+      S.epoch,
+      S.version,
+      history,
+      continuous
+        ? C.boundary("15m", cutoff)
+        : history
+          ? cutoff
+          : Math.floor(cutoff / 60000),
+      ...S.panes.filter((p) => C.frames.includes(p.frame)).map((p) => p.status),
+    ].join("/");
+  }
   function follow(rows, index) {
     if (
       !eligible() ||
@@ -172,17 +195,7 @@ const ConfluenceUI = (() => {
       history = S.cursor != null || S.offset != null;
     const cutoff = history ? C.anchor(rows, index, now, S.cursorEnd) : now;
     const continuous = S.current.provider === "binance";
-    const key = [
-      S.epoch,
-      S.version,
-      history,
-      continuous
-        ? C.boundary("15m", cutoff)
-        : history
-          ? cutoff
-          : Math.floor(cutoff / 60000),
-      ...S.panes.filter((p) => C.frames.includes(p.frame)).map((p) => p.status),
-    ].join("/");
+    const key = windowKey(history, continuous, cutoff);
     if (
       active?.key === key &&
       (active.waiting || active.expires > now || (dialog.open && $("cfChart")))
@@ -374,17 +387,20 @@ const ConfluenceUI = (() => {
     if (active.waiting) return loadAll(active);
   }
   function refresh() {
-    if (!active) return;
+    if (!active || !live(active) || active.waiting) return;
     const slot = active;
+    const cutoff = slot.history ? slot.cutoff : Date.now();
     cache.clear();
     active = {
       ...slot,
+      cutoff,
+      key: windowKey(slot.history, slot.continuous, cutoff),
+      recheck: slot.continuous,
       waiting: true,
       started: false,
       parts: null,
       result: null,
     };
-    if (!slot.history) active.cutoff = Date.now();
     display(active);
     return loadAll(active);
   }
