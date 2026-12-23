@@ -1,5 +1,14 @@
 # 烛图交付记录
 
+## 个人工作台 0.10.0-alpha.12 · 修复乱序成交引起的价格提醒误报
+
+[实现与回归测试](https://github.com/Dotds/KLineAtlas/commit/284442f79cef462bd346f04dc4d1513c9e8c3fd6) · [验收条件](preview/ROADMAP.md) · [静态包](preview/KLineAtlas-Desk.zip) · [本机包](preview/KLineAtlas-CN.zip) · [校验清单](preview/SHA256SUMS)
+
+- 2026-12-24 在隔离测试中复现迟到的低价覆盖基准，导致价格持续高于目标时误报上穿。现在每条价格规则只用时间严格更新的合约成交推进基准。重复时间不会阻断后续真实穿越。
+- 修复旧快照返回时沿用过期推送状态的问题。按较新成交的源时间重新检查 15 秒有效期。拒绝异常价格和时间字段。未变更行情源、账户环境、权限或本地存储。
+- 修复前新增的 3 项测试均失败。修复后本次检出的根目录及个人版 84 项 Node、6 项 Python 测试通过。静态包解压复测 31 项通过。未使用真实账号或实时行情作现场验收。
+- 运行 `python3 preview/pack.py --check` 逐项核对 26 个静态文件、5 个本机包文件，在 preview 目录执行 `sha256sum -c SHA256SUMS`。静态包仅 perps.js、local.js 变化。回退可使用 [alpha.11](https://github.com/Dotds/KLineAtlas/tree/16d8d91827002adb237fd15b8c2053a3eb512927/preview) 对应包。
+
 ## 个人工作台 0.10.0-alpha.11 · 修复币安缺失成交量被当作零成交
 
 [实现与回归测试](https://github.com/Dotds/KLineAtlas/commit/b26e5d8b14824b6c63620f9cda82dfa8742f4d0b) · [验收条件](preview/ROADMAP.md) · [静态包](preview/KLineAtlas-Desk.zip) · [本机包](preview/KLineAtlas-CN.zip) · [校验清单](preview/SHA256SUMS)
