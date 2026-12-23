@@ -1,5 +1,14 @@
 # 烛图交付记录
 
+## 个人工作台 0.10.0-alpha.13 · 修复主图共振重新核对读取旧数据
+
+[实现与回归测试](https://github.com/Dotds/KLineAtlas/commit/d566ab18dc6d05a33ef33d7d2e2bd28ecced2521) · [验收条件](preview/ROADMAP.md) · [静态包](preview/KLineAtlas-Desk.zip) · [本机包](preview/KLineAtlas-CN.zip) · [校验清单](preview/SHA256SUMS)
+
+- 2026-12-24 在隔离测试中复现主图共振手动核对仍使用旧图和 90 秒历史缓存。修复后个人版手动核对按各周期收盘重新读取，历史光标保持截止时间，实时视图跨过收盘后重绘不丢失结果。保留自动跟随时的图表复用和交易所退避。
+- 缺柱时暂停共振，失败窗口不能在下一次自动核对时用旧图恢复。回归覆盖补柱、价格修订、跨收盘、原图不变以及切换标的后的迟到响应。新增两组测试在修复前均失败，修复后通过。
+- 本次检出的根目录及个人版 86 项 Node、6 项 Python 测试通过。解包复测 33 项通过。测试使用隔离数据与面板接口，未进行真实行情或正式账户现场验收。未改变行情源、账户权限和存储。
+- 运行 `python3 preview/pack.py --check` 核对 26 个静态文件、5 个本机包文件，在 preview 目录执行 `sha256sum -c SHA256SUMS`。静态包仅 confluence-ui.js 变化。回退可使用 [alpha.12](https://github.com/Dotds/KLineAtlas/tree/c9256507fa61d5867f28b4aaf1179e105502b9b8/preview) 对应包。
+
 ## 个人工作台 0.10.0-alpha.12 · 修复乱序成交引起的价格提醒误报
 
 [实现与回归测试](https://github.com/Dotds/KLineAtlas/commit/284442f79cef462bd346f04dc4d1513c9e8c3fd6) · [验收条件](preview/ROADMAP.md) · [静态包](preview/KLineAtlas-Desk.zip) · [本机包](preview/KLineAtlas-CN.zip) · [校验清单](preview/SHA256SUMS)
