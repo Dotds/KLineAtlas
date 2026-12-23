@@ -1,5 +1,14 @@
 # 烛图交付记录
 
+## 个人工作台 0.10.0-alpha.8 · 共振订阅补柱重试
+
+[验收条件](preview/ROADMAP.md) · [代码与回归测试](https://github.com/Dotds/KLineAtlas/commit/05af31be0d8703012e8255fa445c44e101dec01d) · [说明](preview/README.md#共振订阅与站内消息) · [部署包](preview/KLineAtlas-Desk.zip) · [校验清单](preview/SHA256SUMS)
+
+- 2026-12-23 复现个人版订阅在第 60 秒仍读取 90 秒缓存中的缺柱历史，补齐后未能投递。现在到期重查三个周期，同轮同合约、同收盘的待核规则共享结果。保留交易所退避、原有基准、各规则冷却与单次投递逻辑。
+- 在隔离测试中，59,999 毫秒没有新增请求，60,000 毫秒两条规则合计新增 3 个请求，补齐后命中一次。两个合约连续缺柱时每轮分别只读 3 个窗口，其中一个恢复不会清除另一个的待核状态。
+- 本次检出的根目录及个人版 Node 测试共 62 项通过，另通过 1 项 Python 分发测试。从部署包解压的个人版脚本通过 10 项复测。运行 `python3 preview/pack.py --check` 核对 25 个文件，并在 preview 目录执行 `sha256sum -c SHA256SUMS`。与上一版相比只有 local.js 变化。
+- 未进行交易所现场补柱或正式账户验收。无存储迁移。回退时可从 [64d0826](https://github.com/Dotds/KLineAtlas/tree/64d082677e5badd7c0ba62e92d638caa30b74f3f/preview) 取回上一版部署包并保留原站点及访问设置。
+
 ## 工作台 0.10.0-alpha.7 · 共振消息复盘与历史刷新
 
 [验收条件](preview/ROADMAP.md) · [使用说明](preview/README.md#共振消息复盘) · [部署包](preview/KLineAtlas-Desk.zip) · [校验值](preview/SHA256SUMS)
