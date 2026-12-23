@@ -214,3 +214,26 @@ test("a full hour across both higher-period closes fetches six correct histories
   });
   assert.equal(new Set(calls).size, 6);
 });
+test("replay keeps each chart close separate from the 15m message basis", async () => {
+  // Cross the next hourly close, but not the 4h close.
+  const t = now + 4 * S.span;
+  const sample = { from: t - S.span, t };
+  const calls = [];
+  const replay = await S.history(item, sample, (frame, end) => {
+    calls.push([frame, end]);
+    const data = history(frame, end);
+    const close = { "15m": 100, "1h": 110, "4h": 120 }[frame] + Number(end === t);
+    Object.assign(data.bars.at(-1), { o: close, h: close, l: close, c: close });
+    return data;
+  }, t);
+  const closes = (snap) => snap.parts.map((p) => [p.frame, p.end, p.price]);
+  assert.equal(calls.length, 5);
+  assert.equal(replay.before.base.price, 100);
+  assert.equal(replay.after.base.price, 101);
+  assert.deepEqual(closes(replay.before), [
+    ["15m", sample.from, 100], ["1h", now, 110], ["4h", now, 120],
+  ]);
+  assert.deepEqual(closes(replay.after), [
+    ["15m", t, 101], ["1h", t, 111], ["4h", now, 120],
+  ]);
+});

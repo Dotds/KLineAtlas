@@ -203,15 +203,18 @@ const SubscriptionReview = (() => {
           meta = div("sr-meta");
         meta.append(
           div("", first ? "变化前" : "变化后", "b"),
-          div("sr-stamp", axisTime(snap.base.end), "time"),
+          div("sr-stamp", axisTime(part.end), "time"),
         );
-        const price = div(
-          "sr-price",
-          "原收盘 " +
-            fmt(first ? sample.basis : sample.close) +
-            " · 本次 " +
-            fmt(snap.base.price),
-        );
+        // The message records 15m prices only. Match the chart to its own close.
+        const price = div("sr-price", names[f] + "收盘 " + fmt(part.price));
+        const basis = div("sr-note sr-basis");
+        const original = "原消息 " + fmt(first ? sample.basis : sample.close);
+        if (f === "15m") basis.textContent = original;
+        else
+          basis.append(
+            div("", "15 分钟基准 · " + axisTime(snap.base.end)),
+            div("", original + " · 本次 " + fmt(snap.base.price)),
+          );
         const member = d[side].find((x) => x.frame === f);
         const source =
           d[side].map((x) => choices[x.frame]).join(" / ") || "无共振";
@@ -219,16 +222,12 @@ const SubscriptionReview = (() => {
         canvas.setAttribute("role", "img");
         canvas.setAttribute(
           "aria-label",
-          meta.textContent + names[f] + "历史 K 线",
+          meta.textContent + " · " + price.textContent + " · 历史 K 线",
         );
         const frameStatus = check.results[side][f];
         const stamp = div(
           "sr-frame sr-" + frameStatus,
-          choices[f] +
-            "截至 " +
-            axisTime(part.end) +
-            " · " +
-            states[frameStatus],
+          names[f] + " · " + states[frameStatus],
         );
         const points = (member?.touches || []).map((x) =>
           part.rows.findIndex((r) => r.t === x.t),
@@ -251,6 +250,7 @@ const SubscriptionReview = (() => {
         card.append(
           meta,
           price,
+          basis,
           div("sr-note", "原来源 · " + source),
           canvas,
           stamp,

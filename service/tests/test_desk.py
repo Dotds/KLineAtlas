@@ -727,8 +727,21 @@ async def test_mobile_subscription_evidence(org, stub, monkeypatch):
             assert await p.locator("#panel").evaluate(
                 "el=>el.scrollWidth<=el.clientWidth+1"
             )
-            await button("4 小时")
-            assert "使用同一根" in await p.inner_text(".sr-body")
+            # Both higher periods share a close even as the 15m message moves.
+            await button("15 分钟")
+            prices = p.locator(".sr-price")
+            stamps = p.locator(".sr-stamp")
+            first, last = await prices.all_text_contents()
+            assert first.startswith("15 分钟收盘 ") and last == "15 分钟收盘 112"
+            before, after = await stamps.all_text_contents()
+            assert before != after
+            for frame in ("1 小时", "4 小时"):
+                await button(frame)
+                assert "使用同一根" in await p.inner_text(".sr-body")
+                assert await stamps.all_text_contents() == [before, before]
+                assert await prices.all_text_contents() == [first.replace("15 分钟", frame)] * 2
+                basis = await p.locator(".sr-basis").last.inner_text()
+                assert after in basis and "原消息 112 · 本次 112" in basis
             revision = True
             await button("重新核对")
             await p.wait_for_selector(".sr-plot svg")
