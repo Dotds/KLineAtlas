@@ -184,6 +184,7 @@ test("front-only subscription shares aligned closes, waits on gaps, and pauses o
     };
   let clock = E + 10000,
     missing = false,
+    invalidVolume = false,
     calls = 0;
   globalThis.document = { hidden: false };
   globalThis.S = { blind: null };
@@ -205,6 +206,7 @@ test("front-only subscription shares aligned closes, waits on gaps, and pauses o
         v = i < 210 ? 100 + Math.sin(i * 0.3) * 2 : 112;
       return [ts, v, v + 1, v - 1, v, 10, ts + step - 1];
     });
+    if (invalidVolume && frame === "15m") rows.at(-1)[5] = null;
     return Response.json(missing && frame === "4h" ? rows.slice(0, -1) : rows);
   });
   const path = "me/alerts",
@@ -239,12 +241,20 @@ test("front-only subscription shares aligned closes, waits on gaps, and pauses o
   assert.equal(calls, 6);
   assert.deepEqual(await inbox(), []);
   clock += 1;
+  invalidVolume = true;
+  await Trial.poll();
+  assert.equal(calls, 9);
+  assert.deepEqual(await inbox(), []);
+  for (const rule of await rules())
+    assert.deepEqual(rule.check, { end: E, pending: true });
+  invalidVolume = false;
+  clock += 60000;
   await Trial.poll();
   await Trial.poll();
   const mail = await inbox(),
     [r, other] = await rules();
   // Both pending rules share one fresh set of windows at exactly 60s.
-  assert.equal(calls, 9);
+  assert.equal(calls, 12);
   assert.deepEqual(other.check, { end: E + span, pending: false });
   assert.equal(mail.length, 1);
   assert.equal(mail[0].sample.from, E);
@@ -346,6 +356,14 @@ test("inbox rechecks see repairs and revisions immediately without duplicating w
   assert.equal(new Set(calls).size, 4);
   assert.equal((await read("4h", from, false)).bars[0].v, volume);
   assert.equal(calls.length, 12);
+  // A missing volume must not turn into a revision to zero.
+  volume = null;
+  await assert.rejects(check(), /成交量/);
+  volume = "0";
+  const zero = await check();
+  assert.equal(zero.after.parts[2].rows.at(-1).v, 0);
+  assert.notEqual(zero.after.base.versions["4h"].hash, updated.after.base.versions["4h"].hash);
+  assert.equal(calls.length, 20);
 });
 
 test("forced history reads share in-flight requests and respect exchange backoff", async (t) => {
@@ -361,4 +379,61 @@ test("forced history reads share in-flight requests and respect exchange backoff
   assert.ok(results.every(r => r.status === "rejected" && r.reason.status === 503));
   await assert.rejects(read(), /限制访问/);
   assert.equal(calls, 1);
+});
+
+test("Binance history and updates reject coerced OHLCV but keep genuine zero volume", () => {
+  const start = 1728000000000, end = start + 900000;
+  const row = [start, "1", "2", "1", "2", "0.000", end - 1];
+  const history = (i, value) => {
+    const input = [...row];
+    input[i] = value;
+    return AtlasFeed.history([input], "15m", end + 2000);
+  };
+  const rows = AtlasFeed.history([row], "15m", start);
+  const k = { s: "BTCUSDT", i: "15m", t: start, T: end - 1,
+    o: "1", h: "2", l: "1", c: "2", v: 0, x: true };
+  const push = (patch) => AtlasFeed.update(rows,
+    { e: "kline", s: k.s, E: end, k: { ...k, ...patch } }, k.s, k.i);
+  for (const bad of [null, false, true, "", "  ", [], [1], "0x10", "-1", "Infinity"]) {
+    assert.throws(() => history(5, bad));
+    assert.throws(() => push({ v: bad }));
+  }
+  for (const [i, key] of ["o", "h", "l", "c"].entries()) {
+    const coerced = [row[i + 1]];
+    assert.throws(() => history(i + 1, coerced));
+    assert.throws(() => push({ [key]: coerced }));
+  }
+  assert.equal(history(5, "0.000")[0].v, 0);
+  assert.equal(push({})[0].v, 0);
+  assert.equal(push({ v: "0.001" })[0].v, 0.001);
+});
+
+test("personal stream discards invalid candles and accepts the next valid close", (t) => {
+  const start = 1728000000000, end = start + 900000;
+  t.mock.method(Date, "now", () => end);
+  const { WebSocket, location } = globalThis;
+  globalThis.location = { href: "https://test.invalid/" };
+  globalThis.WebSocket = class { close() {} };
+  t.after(() => {
+    globalThis.WebSocket = WebSocket;
+    if (location) globalThis.location = location;
+    else delete globalThis.location;
+  });
+  const feed = new Trial.Feed("/live?instrument_id=BTCUSDT&frame=15m");
+  t.after(() => feed.close());
+  const bars = [];
+  feed.onmessage = e => bars.push(JSON.parse(e.data).bar);
+  const send = (patch, E = end) => feed.socket.onmessage({
+    data: JSON.stringify({ data: { e: "kline", s: "BTCUSDT", E,
+      k: { s: "BTCUSDT", i: "15m", t: start, T: end - 1, o: 1, h: 2, l: 1,
+        c: 2, v: "0", x: true, ...patch } } }),
+  });
+  for (const patch of [{ v: null }, { v: [] }, { c: true }, { x: "true" }]) send(patch);
+  send({}, "bad");
+  send({ t: end, T: end + 900000 - 1 });
+  assert.equal(bars.length, 0);
+  send({});
+  assert.equal(bars.length, 1);
+  assert.equal(bars[0].v, 0);
+  assert.equal(bars[0].closed, true);
 });

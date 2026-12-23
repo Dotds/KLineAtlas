@@ -217,6 +217,7 @@ globalThis.Trial = (() => {
             d = msg.data;
           if (
             d?.s !== id ||
+            !Number.isSafeInteger(d.E) ||
             Math.abs(timeMS() - d.E) > 15000 ||
             (d.st != null && +d.st !== 1)
           )
@@ -248,18 +249,11 @@ globalThis.Trial = (() => {
               x.t > timeMS() + 5000
             )
               return;
-            out.bar = AtlasFeed.series([
-              {
-                t: x.t,
-                end: x.T + 1,
-                o: +x.o,
-                h: +x.h,
-                l: +x.l,
-                c: +x.c,
-                v: +x.v,
-                closed: x.x === true && x.T <= timeMS(),
-              },
-            ])[0];
+            if (x.x && x.T >= timeMS()) return;
+            out.bar = {
+              ...AtlasFeed.binanceBar(x.t, x.o, x.h, x.l, x.c, x.v, x.x),
+              end: x.T + 1,
+            };
           } else return;
           heartbeat();
           this.onmessage?.({ data: JSON.stringify(out) });

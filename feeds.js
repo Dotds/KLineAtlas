@@ -52,19 +52,32 @@ globalThis.AtlasFeed = (() => {
     if(b.v>0&&Number.isFinite(q)&&q>0&&q>=b.l*b.v*.99999&&q<=b.h*b.v*1.00001)b.turnover=q;
     return b;
   }
+  // Reject missing fields before numeric conversion: null, false and [] all coerce to 0.
+  function decimal(value) {
+    if (typeof value==='number') return value;
+    if (typeof value!=='string'||!/^\d+(?:\.\d+)?$/.test(value))
+      throw Error('币安价格或成交量无效');
+    const n=Number(value);
+    if (n===0&&/[1-9]/.test(value)) throw Error('币安价格或成交量无效');
+    return n;
+  }
+  function binanceBar(t,o,h,l,c,v,closed) {
+    return check({t,o:decimal(o),h:decimal(h),l:decimal(l),c:decimal(c),v:decimal(v),closed});
+  }
   function history(raw,frame,now=Date.now()) {
     if (!Array.isArray(raw)) throw Error('历史数据不可用');
     return series(raw.map(a=>{
+      if (!Array.isArray(a)) throw Error('历史数据不可用');
       const [t,o,h,l,c,v,end]=a;
       if (end+1!==next(t,frame)) throw Error('K 线周期不符');
-      return withTurnover({t,o:+o,h:+h,l:+l,c:+c,v:+v,closed:end<now-1000},a[7]);
+      return withTurnover(binanceBar(t,o,h,l,c,v,end<now-1000),a[7]);
     }),frame,true);
   }
   function update(rows,msg,pair,frame) {
     const k=msg.k;
     if (msg.e!=='kline'||msg.s!==pair||k?.i!==frame||k.s!==pair||
         !Number.isSafeInteger(msg.E)||k.T+1!==next(k.t,frame)) throw Error('推送标的或周期不符');
-    const b=withTurnover(check({t:k.t,o:+k.o,h:+k.h,l:+k.l,c:+k.c,v:+k.v,closed:k.x}),k.q);
+    const b=withTurnover(binanceBar(k.t,k.o,k.h,k.l,k.c,k.v,k.x),k.q);
     const last=rows.at(-1);
     if (!last) throw Error('缺少初始历史');
     if (b.t<last.t || (b.t===last.t && (last.closed || b.v<last.v))) return rows;
@@ -157,5 +170,5 @@ globalThis.AtlasFeed = (() => {
     if (a.symbol!==symbol||a.frame!==frame) throw Error('响应不匹配');
     return {...a,rows:series(a.rows,frame)};
   }
-  return {next,series,parseCSV,history,update,bars,snapshot,gold,connect,privateBars};
+  return {next,series,parseCSV,binanceBar,history,update,bars,snapshot,gold,connect,privateBars};
 })();
