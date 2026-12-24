@@ -144,18 +144,34 @@ globalThis.AtlasSubscription = (() => {
     )
       throw Error("无法核对原始收盘时间");
     const pending = new Map();
+    // A network failure or incomplete first cutoff must not hide revocation
+    // on another window. Only access errors short-circuit the parallel reads.
+    let failure;
+    async function load(frame, limit) {
+      try {
+        return await read(frame, limit);
+      } catch (error) {
+        if (error?.status === 401 || error?.status === 403) throw error;
+        failure ??= error ?? Error("历史数据不可用");
+      }
+    }
     async function at(end) {
       const values = await Promise.all(
         C.frames.map(async (f) => {
           const limit = C.boundary(f, end),
             key = f + "/" + limit;
-          if (!pending.has(key)) pending.set(key, read(f, limit));
+          if (!pending.has(key)) pending.set(key, load(f, limit));
           return [f, await pending.get(key)];
         }),
       );
-      return capture(item, Object.fromEntries(values), end);
+      return Object.fromEntries(values);
     }
-    const [before, after] = await Promise.all([at(from), at(t)]);
+    const [start, finish] = await Promise.all([at(from), at(t)]);
+    if (failure != null) throw failure;
+    const [before, after] = await Promise.all([
+      capture(item, start, from),
+      capture(item, finish, t),
+    ]);
     const delta = R.changes(before.base.all, after.base.all, item.step);
     return { before, after, delta };
   }

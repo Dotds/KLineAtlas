@@ -1,5 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
 import "./engine.js";
 import "./service/atlas_service/static/review.js";
 import "./service/atlas_service/static/confluence.js";
@@ -237,3 +239,99 @@ test("replay keeps each chart close separate from the 15m message basis", async 
     ["15m", t, 101], ["1h", t, 111], ["4h", now, 120],
   ]);
 });
+
+const nextTurn = () => new Promise(resolve => setImmediate(resolve));
+for (const status of [401, 403]) {
+  test(`review prioritizes HTTP ${status} over earlier failures on the other cutoff`, async () => {
+    const denied = Object.assign(Error("denied"), { status });
+    const calls = [];
+    let release;
+    const slow = new Promise(resolve => { release = resolve; });
+    const replay = S.history(item, interval, async (frame, end) => {
+      calls.push([frame, end]);
+      if (frame === "1h") return slow;
+      if (frame === "4h") return history(frame, end);
+      if (end === interval.from) throw Object.assign(Error("offline"), { status: 503 });
+      await nextTurn();
+      throw denied;
+    });
+    try {
+      // Do not delay revocation until a hung, unrelated request completes.
+      const outcome = await Promise.race([
+        replay.catch(e => e),
+        nextTurn().then(nextTurn).then(() => "still waiting"),
+      ]);
+      assert.equal(outcome, denied);
+      assert.equal(calls.length, 4);
+    } finally {
+      release(history("1h", now));
+    }
+  });
+}
+
+test("missing bars on one side cannot mask a late authorization version change", async () => {
+  const changed = Object.assign(Error("permissions changed"), { status: 403 });
+  await assert.rejects(S.history(item, interval, async (frame, end) => {
+    if (frame === "15m" && end === interval.t) {
+      await nextTurn();
+      throw changed;
+    }
+    return { ...history(frame, end), quality: "gap" };
+  }), e => e === changed);
+});
+
+test("a plain history failure retains its reason and a retry uses fresh windows", async () => {
+  const failure = Object.assign(Error("rate limited"), { status: 429 });
+  await assert.rejects(S.history(item, interval, (frame, end) => {
+    if (frame === "4h") throw failure;
+    return history(frame, end);
+  }), e => e === failure);
+  const replay = await S.history(item, interval, history);
+  assert.equal(replay.after.base.end, interval.t);
+});
+
+// Mount only the dialog boundary. Use the real review controller and history loader.
+for (const replaced of [false, true]) {
+  test(`late permission version mismatch clears only its own review (replaced=${replaced})`, async () => {
+    const state = { epoch: 1, version: 1, me: { role: "member" } };
+    let wipes = 0, syncs = 0, release, first = true;
+    const held = new Promise(resolve => { release = resolve; });
+    const element = () => ({
+      isConnected: true, append() {}, setAttribute() {}, focus() {},
+      addEventListener() {}, replaceChildren() {}, remove() { this.isConnected = false; },
+    });
+    const dialog = { ...element(), open: true };
+    const ui = runInNewContext(readFileSync(new URL(
+      "./service/atlas_service/static/subscription-review.js", import.meta.url
+    ), "utf8") + "\nSubscriptionReview", {
+      S: state, AtlasSubscription, AtlasConfluence, dialog, modalID: 0,
+      window: element(), document: { createElement: element }, $: element,
+      btn: element, fmt: String, DOMException, SubscriptionUI: { allowed: () => true },
+      query: params => new URLSearchParams(params).toString(),
+      closePanel() { dialog.open = false; },
+      wipe() { wipes++; }, guard: fn => fn(), sync() { syncs++; },
+      async api(path) {
+        if (path === "me/watchlists")
+          return { authz_version: 1, groups: [{ items: [item] }] };
+        const args = new URLSearchParams(path.split("?")[1]);
+        if (first && args.get("frame") === "4h") {
+          first = false;
+          await held;
+          return { authz_version: 2 };
+        }
+        throw Object.assign(Error("offline"), { status: 503 });
+      },
+    });
+    const msg = { instrument: id, symbol: id, sample: interval };
+    const change = { side: "h", kind: "loss", low: 10, high: 11 };
+    const old = ui.open(msg, change, element());
+    await nextTurn();
+    assert.equal(first, false);
+    if (replaced) await ui.open(msg, change, element());
+    release();
+    await old;
+    assert.equal(dialog.open, replaced);
+    assert.equal(wipes, replaced ? 0 : 1);
+    assert.equal(syncs, replaced ? 0 : 1);
+  });
+}
