@@ -81,6 +81,7 @@ const RadarUI = (() => {
       rows: [],
       log: [],
       baseline: new Map(),
+      pending: new Set(),
       run: 0,
       filter: "all",
       expanded: new Set(),
@@ -107,6 +108,7 @@ const RadarUI = (() => {
       s.rows = [];
       s.log = [];
       s.expanded.clear();
+      s.pending.clear();
       s.message = "";
       draw(s);
       actions(s);
@@ -146,12 +148,24 @@ const RadarUI = (() => {
   }
   async function inspect(s, item, cut, lookback, alive) {
     if (!R.allowed(item)) return { item, error: "无历史或分析权限" };
+    // Only previously failed contracts bypass completed history requests.
+    const headers = s.pending.has(item.id) ? { "Cache-Control": "no-cache" } : {};
     // One instrument at a time, with at most three simultaneous history reads.
     const results = await Promise.allSettled(
       C.frames.map(async (frame) => {
         const args = { instrument_id: item.id, frame };
         if (item.provider === "binance") args.before = C.boundary(frame, cut);
-        const data = await api("bars?" + query(args));
+        let data;
+        try {
+          data = await api("bars?" + query(args), undefined, "GET", headers);
+        } catch (error) {
+          // Do not wait for other frames or mask a denial behind a network error.
+          if (alive() && [401, 403].includes(error?.status)) {
+            wipe();
+            guard(sync);
+          }
+          throw error;
+        }
         if (!alive()) throw new DOMException("changed", "AbortError");
         authorize(s, data);
         return data;
@@ -159,14 +173,8 @@ const RadarUI = (() => {
     );
     if (!alive()) return;
     for (const [i, res] of results.entries())
-      if (res.status === "rejected") {
-        if ([401, 403].includes(res.reason?.status)) {
-          wipe();
-          guard(sync);
-          return;
-        }
+      if (res.status === "rejected")
         return { item, error: choices[C.frames[i]] + " · 行情暂不可用" };
-      }
     try {
       const pack = Object.fromEntries(
         results.map((r, i) => [C.frames[i], r.value]),
@@ -225,6 +233,10 @@ const RadarUI = (() => {
         if (!alive()) return;
         const row = await inspect(s, item, cut, lookback, alive);
         if (!alive()) return;
+        if (item.provider === "binance" && R.allowed(item)) {
+          if (row.error) s.pending.add(item.id);
+          else s.pending.delete(item.id);
+        }
         s.rows.push(row);
         stats(s, items.length);
         // Avoid shifting actionable rows while the group is loading.
