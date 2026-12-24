@@ -1,5 +1,13 @@
 # 烛图交付记录
 
+## 个人工作台 0.10.0-alpha.15 · 共振消息复盘优先处理撤权
+
+[实现与回归测试](https://github.com/Dotds/KLineAtlas/commit/c7b5ae7ed0aadfe9b9d0c22fbd735f6ae2b083b9) · [验收条件](preview/ROADMAP.md) · [静态包](preview/KLineAtlas-Desk.zip) · [本机包](preview/KLineAtlas-CN.zip) · [校验清单](preview/SHA256SUMS)
+
+- 2026-12-24 在隔离测试中复现先到的 503 或缺柱掩盖另一端历史请求的权限拒绝。现在两个截止时间共用相同历史窗口，普通错误等待其余窗口完成，401、403 或权限版本变化直接触发当前复盘的权限处理。旧复盘的迟到响应不能关闭新面板。
+- [新增 6 项测试](subscription.test.mjs)，覆盖混合错误、慢请求、重试和面板切换。修复前 3 项失败，修复后本次检出的根目录及个人版共 96 项 Node、6 项 Python 测试通过，解包复测 54 项通过。使用隔离接口，未现场验收正式登录或实时行情。未改正式账户环境、存储或行情源。
+- 运行 `python3 preview/pack.py --check` 核对 26 个静态文件及 5 个本机包文件，在 preview 目录执行 `sha256sum -c SHA256SUMS`。静态包仅 subscription.js 变化。回退可使用 [alpha.14](https://github.com/Dotds/KLineAtlas/tree/454824d4cc9377ba8f53af84cb20fd064a332982/preview) 对应包。
+
 ## 个人工作台 0.10.0-alpha.14 · 共振雷达待核重扫与撤权处理
 
 [实现与回归测试](https://github.com/Dotds/KLineAtlas/commit/aaf7d56b3c9e02cb322a8dadb7c8b85a7a191aa5) · [验收条件](preview/ROADMAP.md) · [静态包](preview/KLineAtlas-Desk.zip) · [本机包](preview/KLineAtlas-CN.zip) · [校验清单](preview/SHA256SUMS)
