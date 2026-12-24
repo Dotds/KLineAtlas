@@ -1,5 +1,14 @@
 # 烛图交付记录
 
+## 个人工作台 0.10.0-alpha.14 · 共振雷达待核重扫与撤权处理
+
+[实现与回归测试](https://github.com/Dotds/KLineAtlas/commit/aaf7d56b3c9e02cb322a8dadb7c8b85a7a191aa5) · [验收条件](preview/ROADMAP.md) · [静态包](preview/KLineAtlas-Desk.zip) · [本机包](preview/KLineAtlas-CN.zip) · [校验清单](preview/SHA256SUMS)
+
+- 2026-12-24 在隔离测试中复现待核合约重扫仍读取缺柱缓存。修复后两个合约首次共读取 6 个窗口，只有一个合约待核时重扫新增 3 次请求。补齐后恢复缓存，不会因重扫重复提示。
+- 修复较早周期的普通网络错误掩盖其他周期权限拒绝的问题。当前扫描收到 401 或 403 后停止并清除面板。旧轮次的迟到拒绝不影响新扫描。未改正式环境、行情源和存储。
+- [新增 4 项测试](preview/radar-retry.test.mjs)，含 59,999 和 60,000 毫秒限流边界。所检出的根目录和个人版共 90 项 Node、6 项 Python 测试通过，解包复测 37 项通过。使用隔离面板接口和测试数据，未现场验收真实行情或正式登录。
+- 运行 `python3 preview/pack.py --check` 核对 26 个静态文件及 5 个本机包文件，在 preview 目录执行 `sha256sum -c SHA256SUMS`。静态包仅 radar-ui.js 变化。回退可使用 [alpha.13](https://github.com/Dotds/KLineAtlas/tree/0ca5b0891ab2ec500e442e96ac2b16e3095c69f0/preview) 对应包。
+
 ## 个人工作台 0.10.0-alpha.13 · 修复主图共振重新核对读取旧数据
 
 [实现与回归测试](https://github.com/Dotds/KLineAtlas/commit/d566ab18dc6d05a33ef33d7d2e2bd28ecced2521) · [验收条件](preview/ROADMAP.md) · [静态包](preview/KLineAtlas-Desk.zip) · [本机包](preview/KLineAtlas-CN.zip) · [校验清单](preview/SHA256SUMS)
