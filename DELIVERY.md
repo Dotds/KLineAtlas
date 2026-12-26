@@ -1,5 +1,13 @@
 # 烛图交付记录
 
+## 个人工作台 0.10.0-alpha.20 · 联动信号复盘的收盘边界
+
+[实现与测试](https://github.com/Dotds/KLineAtlas/commit/f66419bcffc9c27f4511d59e133fabe675e6159c) · [验收条件](preview/ROADMAP.md) · [静态包](preview/KLineAtlas-Desk.zip) · [本机包](preview/KLineAtlas-CN.zip) · [校验清单](preview/SHA256SUMS)
+
+- 2026-12-26 修复点击短周期子图后，信号复盘提前使用较长周期最终收盘价的问题。主图柱须在所选子图收盘时刻和当前时刻之前或恰好同时收盘，并遵守主图翻页右端。回到最新后解除光标限制。保留档案和提醒独立回看入口。
+- [4 项新增测试](review.test.mjs)覆盖观察期内的未来失效、修订后版本一致、边界相等、未收盘柱、翻页、无可用历史和盲盘。修复前均失败，修复后本次检出的 117 项 Node、6 项 Python 测试通过，静态包解包复测 81 项通过。使用隔离测试，未现场验收交易所或正式账号。
+- 仅更新工作台两个共用前端脚本，未变更行情源、账户环境和交易逻辑。静态包 28 个文件、本机包 5 个文件，均通过 `python3 preview/pack.py --check` 和 preview 目录下的 `sha256sum -c SHA256SUMS`。可回退到 [alpha.19](https://github.com/Dotds/KLineAtlas/tree/264514db0942badd1ef66ec086669569ead597e4/preview)。
+
 ## 独立网页版 · 2026-12-26 修复下载包行情校验不同步
 
 [修复与测试](https://github.com/Dotds/KLineAtlas/commit/adb62ac4b4e70f14028dcc62e59aa9b32befb13f) · [独立页面](KLineAtlas.html) · [静态部署包](KLineAtlas-web.zip) · [校验清单](SHA256SUMS) · [构建验收](https://github.com/Dotds/KLineAtlas/actions/runs/51925818492)
