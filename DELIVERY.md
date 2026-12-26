@@ -1,5 +1,13 @@
 # 烛图交付记录
 
+## 个人工作台 0.10.0-alpha.16 · 大分组自选搜索优先推送
+
+[实现与回归测试](https://github.com/Dotds/KLineAtlas/commit/4675baf51a3327cabd2eec1c24b2aac48e55c8c3) · [验收条件](preview/ROADMAP.md) · [静态包](preview/KLineAtlas-Desk.zip) · [本机包](preview/KLineAtlas-CN.zip) · [校验清单](preview/SHA256SUMS)
+
+- 2026-12-26 修复大分组中搜索命中的合约只能等待快照的问题。币安永续 24 小时统计在 48 个订阅名额内先保留当前合约，再按自选原序纳入命中项。连续输入合并切换，切组移除已订阅合约时立即关闭旧连接。
+- [新增 4 项测试](preview/local.test.mjs)，覆盖百项自选、连续筛选、后台暂停与恢复、小组不重连和旧组迟到消息。修复前复现 2 项失败。修复后根目录和个人版 100 项 Node、6 项 Python 测试通过，静态包解包复测 58 项通过。测试使用隔离事件，未现场核验交易所推送或正式登录。未改账户环境、行情源和交易逻辑。
+- `python3 preview/pack.py --check` 核对静态包 26 个文件及本机包 5 个文件，在 preview 目录执行 `sha256sum -c SHA256SUMS` 均通过。静态包仅 market.js 变化。回退可使用 [alpha.15](https://github.com/Dotds/KLineAtlas/tree/c941a7d2feea8ae1971ebccbc2bd61e42cf287ee/preview) 对应包。
+
 ## 个人工作台 0.10.0-alpha.15 · 共振消息复盘优先处理撤权
 
 [实现与回归测试](https://github.com/Dotds/KLineAtlas/commit/c7b5ae7ed0aadfe9b9d0c22fbd735f6ae2b083b9) · [验收条件](preview/ROADMAP.md) · [静态包](preview/KLineAtlas-Desk.zip) · [本机包](preview/KLineAtlas-CN.zip) · [校验清单](preview/SHA256SUMS)
