@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
+import "../service/atlas_service/static/tools.js";
 
 const source = readFileSync(new URL("./layout.js", import.meta.url), "utf8");
 function setup(width = 1366) {
@@ -43,7 +44,7 @@ function setup(width = 1366) {
     can: () => !S.denied,
     first: () => S.panes[0],
     chartSize: () => 4, fmt: String,
-    util: {locate: (rows,t) => rows.findIndex(r => r.t <= t && r.end > t)},
+    util: Workbench,
     render() {
       const pane = S.panes[0];
       const rows = pane.rows.filter(r => S.offset == null || r.t <= S.offset);
@@ -222,4 +223,101 @@ test("market redraw preserves drag target, long press traces and cancellation dr
   S.denied = true;
   layout.preparePanes(root);
   assert.equal(pane.display,null);
+});
+
+// Use the actual cursor renderer in both the source and the packaged desk.
+function linkedChart(width) {
+  const { $, S, layout } = setup(width);
+  const row = (t, end, c) => ({ t, end, o:100, h:c+1, l:99, c, v:300, closed:true });
+  const pane = (frame, rows) => ({ frame, rows, display: {
+    rows, derived:false, plot:{start:0, guide:i => i < 0 ? "" : "price " + rows[i].c},
+  }});
+  const hour = row(1000, 1060, 137);
+  S.panes = [
+    pane("1h", [row(940,1000,108), hour]),
+    pane("15m", [row(1015,1030,104), row(1045,1060,111)]),
+  ];
+  const [main, child] = $("plots").children = S.panes.map(() => ({
+    ".guide": {}, ".paneltag": {}, querySelector(selector) { return this[selector]; },
+  }));
+  const events = { addEventListener() {} };
+  let anchor;
+  const locate = runInNewContext(readFileSync(new URL(
+    "../service/atlas_service/static/plot.js", import.meta.url
+  ), "utf8") + "\nlocate", {
+    $, S, util:Workbench, fmt:String, time:String, document:events, window:events,
+    ResizeObserver:class { observe() {} },
+    ConfluenceUI:{follow(rows, i) { anchor = [rows[i]?.end, S.cursorEnd]; }},
+    AtlasLayout:{inspect(){}, barInfo(parts) { $("info").textContent = parts.join(" "); }},
+  });
+  function select(t, end) {
+    locate(t, end);
+    layout.inspect();
+    return anchor;
+  }
+  return { $, S, layout, select, hour, main, child };
+}
+
+for (const width of [360, 390, 1366]) {
+  test("linked inspection hides later closes and clears stale values at " + width, () => {
+    const { $, select, hour, main, child, layout, S } = linkedChart(width);
+    select(1045,1060);
+    assert.equal($("inspectPrice").textContent, "137");
+    assert.match($("info").textContent, /收 137/);
+    assert.equal(main[".guide"].innerHTML, "price 137");
+    for (const price of [137,189]) {
+      hour.c = price;
+      $("evidence").textContent = "旧解读";
+      assert.deepEqual(select(1015,1030), [1060,1030]);
+      assert.equal($("inspectPrice").textContent, "—");
+      assert.equal($("inspectChange").textContent, "");
+      assert.match($("inspectLabel").textContent, /当时未收盘/);
+      assert.match($("info").textContent, /未收盘/);
+      assert.doesNotMatch($("info").textContent, /137|189|量/);
+      assert.doesNotMatch($("evidence").textContent, /旧解读/);
+      assert.equal(main[".guide"].innerHTML, "");
+      assert.match(main[".paneltag"].textContent, /未收盘/);
+      assert.equal(child[".guide"].innerHTML, "price 104");
+      assert.match(child[".paneltag"].textContent, /104/);
+    }
+    layout.step(-1);
+    assert.equal(S.cursor, 940);
+    assert.equal($("inspectPrice").textContent, "108");
+    select(null,null);
+    assert.ok($("inspectBar").hidden);
+    assert.match($("info").textContent, /收 189/);
+  });
+}
+
+test("a longer secondary pane also respects the selected close, direct live prices still update", () => {
+  const { $, S, select, hour, main } = linkedChart(390);
+  S.panes.reverse();
+  $("plots").children.reverse();
+  select(1015,1030);
+  assert.equal($("inspectPrice").textContent, "104");
+  assert.equal(main[".guide"].innerHTML, "");
+  assert.match(main[".paneltag"].textContent, /当时未收盘/);
+  hour.closed = false;
+  select(1000,1060);
+  assert.match(main[".paneltag"].textContent, /137 未收盘/);
+  hour.c = 145;
+  select(1000,1060);
+  assert.equal(main[".guide"].innerHTML, "price 145");
+});
+
+test("same closing boundary requires a confirmed linked bar and a valid cutoff", () => {
+  const { $, select, hour, main } = linkedChart(360);
+  hour.closed = false;
+  select(1045,1060);
+  assert.equal($("inspectPrice").textContent, "—");
+  hour.closed = true;
+  for (const end of [NaN, "1060", 1045]) {
+    assert.equal(select(1045,end)[0], undefined);
+    assert.equal(main[".guide"].innerHTML, "");
+    assert.equal($("inspectPrice").textContent, "—");
+  }
+  select(1045,1060);
+  assert.equal($("inspectPrice").textContent, "137");
+  assert.equal(Workbench.linkedPending({ ...hour, end:Date.now()+60000 },
+    1045, Date.now()+120000), true);
 });

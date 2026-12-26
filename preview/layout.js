@@ -215,15 +215,17 @@ const AtlasLayout = (() => {
     const sel = selection();
     if (!sel) return resetInspect();
     const {rows, index, start} = sel;
-    const bar = rows[index];
+    const selected = rows[index];
+    const pending = util.linkedPending(selected, S.cursor, S.cursorEnd);
+    const bar = pending ? null : selected;
     if (inspectBar.hidden) detail(false);
     inspectBar.hidden = false;
-    previous.disabled = !bar || index <= (S.line ? start : 0);
-    next.disabled = !bar || index >= rows.length - 1;
+    previous.disabled = !selected || index <= (S.line ? start : 0);
+    next.disabled = !selected || index >= rows.length - 1;
     const change = $("inspectChange");
     $("inspectLabel").textContent = bar
       ? "选中柱 · " + (bar.closed ? "已收盘" : "未收盘")
-      : "所选时段无数据";
+      : pending ? "主图 · 当时未收盘" : "所选时段无数据";
     $("inspectPrice").textContent = bar ? fmt(bar.c) : "—";
     const pct = bar?.o > 0 ? 100 * (bar.c - bar.o) / bar.o : NaN;
     change.className = pct > 0 ? "up" : pct < 0 ? "down" : "flat";

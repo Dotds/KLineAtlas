@@ -88,6 +88,14 @@ globalThis.Workbench = (() => {
       throw Error("文件仅可包含格式和代码，请重新导出");
     return data.codes;
   }
+  // Direct inspection can follow a forming bar. A linked pane has no
+  // historical snapshot of its unfinished OHLC at the selected close.
+  function linkedPending(row, t, end) {
+    if (!row || t == null) return false;
+    if (!Number.isSafeInteger(end) || end <= t) return true;
+    if (row.t === t && row.end === end) return false;
+    return !row.closed || row.end > Math.min(end, Date.now());
+  }
   const locate = (rows, t) => rows.findIndex((r) => r.t <= t && t < r.end);
   // Nearest active zone per side. A wick or a forming close never retires a zone.
   function levels(zones, price, tick) {
@@ -148,5 +156,5 @@ globalThis.Workbench = (() => {
         .includes(term.trim().toUpperCase()),
     );
   }
-  return { studies, defaults, merge, locate, exchange, levels, matchItem };
+  return { studies, defaults, merge, locate, linkedPending, exchange, levels, matchItem };
 })();

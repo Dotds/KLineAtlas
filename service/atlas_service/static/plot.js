@@ -516,13 +516,25 @@ function locate(t, end) {
       el = $("plots").children[k];
     if (!plot || !el?.querySelector(".guide")) return;
     const i = t == null ? rows.length - 1 : util.locate(rows, t),
-      r = rows[i];
-    el.querySelector(".guide").innerHTML = t == null ? "" : plot.guide(i);
-    el.querySelector(".paneltag").textContent =
-      (k || S.panes.length > 1 ? choices[pane.frame] + "  " : "") +
-      (!r ? "空档" : S.panes.length > 1 ? fmt(r.c) + " " + barVersion(r) : "");
+      r = rows[i],
+      pending = util.linkedPending(r, t, end);
+    el.querySelector(".guide").innerHTML =
+      t == null || pending ? "" : plot.guide(i);
+    const label = el.querySelector(".paneltag");
+    if (S.panes.length > 1) {
+      const value = !r ? "空档" : pending ? "当时未收盘" : fmt(r.c) + " " + barVersion(r);
+      label.textContent = choices[pane.frame] + "  " + value;
+    } else {
+      label.textContent = r ? "" : "空档";
+    }
     if (k) return;
-    ConfluenceUI.follow(rows, i);
+    const validTime = t == null || (Number.isSafeInteger(end) && end > t);
+    ConfluenceUI.follow(rows, validTime ? i : -1);
+    if (pending) {
+      $("info").textContent = "所选时刻，主图这根 K 线尚未收盘";
+      $("evidence").textContent = "请选择前一根已收盘的主图 K 线查看解读";
+      return;
+    }
     if (!r) {
       $("info").textContent = "当前时段没有可核对的柱";
       $("evidence").textContent = "请选择有行情的时段";
@@ -732,7 +744,7 @@ $("plots").onkeydown = (e) => {
     plot.start,
     Math.min(rows.length - 1, i + (e.key === "ArrowLeft" ? -1 : 1)),
   );
-  locate(rows[i].t);
+  locate(rows[i].t, rows[i].end);
 };
 new ResizeObserver(() => {
   if (!S.locked && S.current) render();
