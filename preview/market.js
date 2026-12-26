@@ -259,8 +259,15 @@ globalThis.TrialMarket = (() => {
       const key = ids.join("/");
       if (key === sourceKey && socket && Date.now() - lastPacket < 30000)
         return;
+      // Keep the working stream during rapid searches, but retire a connection
+      // immediately if a group change removed any of its contracts.
+      if (Date.now() < reconnect) {
+        if (socket && !sourceKey.split("/").every(id => wanted.has(id)))
+          closeSocket();
+        return;
+      }
       closeSocket();
-      if (!key || Date.now() < reconnect) return;
+      if (!key) return;
       sourceKey = key;
       reconnect = Date.now() + 10000;
       lastPacket = Date.now();
@@ -307,12 +314,19 @@ globalThis.TrialMarket = (() => {
     function tick() {
       if (!eligible()) return stop();
       const selected = S.current?.id;
-      const symbols = [...wanted].sort();
-      if (symbols.length > 48 && wanted.has(selected)) {
-        symbols.splice(symbols.indexOf(selected), 1);
-        symbols.unshift(selected);
+      const symbols = [...wanted];
+      // Use saved order, not the moving gain/loss ranking. Fill spare slots
+      // with other group members so small groups keep the same connection.
+      if (symbols.length <= 48) {
+        listen(symbols.sort());
+      } else {
+        const priority = new Set();
+        if (wanted.has(selected)) priority.add(selected);
+        for (const id of symbols)
+          if (!nodes.get(id)?.hidden) priority.add(id);
+        for (const id of symbols) priority.add(id);
+        listen([...priority].slice(0, 48).sort());
       }
-      listen(symbols.slice(0, 48));
       if (symbols.some((id) => Date.now() - (book.get(id)?.t || 0) > 20000))
         snapshot();
       paint();

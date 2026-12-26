@@ -622,3 +622,121 @@ test("personal stream discards invalid candles and accepts the next valid close"
   assert.equal(bars[0].v, 0);
   assert.equal(bars[0].closed, true);
 });
+
+// Drive the personal watchlist through its real list events and socket callbacks.
+function watchMarket(size) {
+  let clock = 1800000000000, tick, requests = 0;
+  const links = [], fields = new Map(), handlers = {};
+  const ids = Array.from({ length: size }, (_, i) => "T" + String(i).padStart(3, "0") + "USDT");
+  const items = ids.map(instrument => ({
+    dataset: { instrument }, lastElementChild: { dataset: {} }, hidden: false,
+  }));
+  const $ = key => {
+    if (!fields.has(key)) fields.set(key, {
+      dataset: {}, addEventListener() {}, replaceChildren() {},
+    });
+    return fields.get(key);
+  };
+  $("items").querySelectorAll = () => items;
+  $("dayOrder").value = "original";
+  const S = { current: { provider: "binance", id: ids.at(-1) } };
+  const document = { addEventListener(name, fn) { handlers[name] = fn; } };
+  class Socket {
+    constructor(url) {
+      this.ids = new URL(url).searchParams.get("streams").split("/")
+        .map(s => s.split("@")[0].toUpperCase());
+      links.push(this);
+    }
+    close() { this.closed = true; }
+    sendTick(id, price) {
+      this.onmessage({data: JSON.stringify({
+        stream: id.toLowerCase() + "@miniTicker",
+        data: { ...packet.data, s: id, E: clock, c: String(price) },
+      })});
+    }
+  }
+  const market = runInNewContext(readFileSync(new URL("./market.js", import.meta.url), "utf8") +
+    "\nTrialMarket", {
+    $, S, document, window: { addEventListener() {} }, WebSocket: Socket,
+    Date: class extends Date { static now() { return clock; } },
+    setInterval(fn) { tick = fn; return 1; }, clearInterval() { tick = null; },
+    visibleStocks: () => items.filter(i => !i.hidden), fmt: String, esc: String,
+  });
+  market.install(async () => { requests++; return []; });
+  function filter(matches = ids) {
+    for (const b of items) b.hidden = !matches.includes(b.dataset.instrument);
+    handlers["atlas-list"]();
+  }
+  filter();
+  return { $, S, links, ids, items, filter, requests: () => requests,
+    advance(ms) { clock += ms; tick?.(); },
+    visibility(hidden) { document.hidden = hidden; handlers.visibilitychange(); },
+  };
+}
+
+test("a search match beyond the 48 streams gets push priority without dropping the chart", () => {
+  const { $, links, ids, items, filter, advance, requests } = watchMarket(100);
+  const original = links[0];
+  assert.equal(original.ids.length, 48);
+  assert.ok(original.ids.includes(ids[99]));
+  assert.ok(!original.ids.includes(ids[81]));
+  advance(10000);
+  filter([ids[81]]);
+  const current = links.at(-1);
+  assert.ok(current.ids.includes(ids[81]));
+  assert.ok(current.ids.includes(ids[99]));
+  assert.equal(new Set(current.ids).size, 48);
+  assert.equal(original.closed, true);
+  current.sendTick(ids[81], 11);
+  advance(1000);
+  original.sendTick(ids[81], 9);
+  advance(1000);
+  assert.equal($("count-up").textContent, "1");
+  assert.equal($("count-down").textContent, "0");
+  assert.equal(requests(), 1);
+  assert.deepEqual(items.map(b => b.dataset.instrument), ids);
+});
+
+test("rapid filtering keeps common streams until rotation and subscribes only the final selection", () => {
+  const { links, ids, filter, advance, visibility } = watchMarket(100);
+  filter([ids[67]]);
+  filter([ids[92]]);
+  advance(9999);
+  assert.equal(links.length, 1);
+  assert.ok(!links[0].closed);
+  advance(1);
+  assert.equal(links.length, 2);
+  assert.ok(links[0].closed);
+  assert.ok(links[1].ids.includes(ids[92]));
+  assert.ok(!links[1].ids.includes(ids[67]));
+  visibility(true);
+  assert.ok(links[1].closed);
+  advance(20000);
+  assert.equal(links.length, 2);
+  visibility(false);
+  assert.ok(links[2].ids.includes(ids[92]));
+});
+
+test("filter changes within the stream budget never reopen the same subscription", () => {
+  const { links, ids, filter, advance } = watchMarket(48);
+  advance(10000);
+  filter([ids[41]]);
+  filter([]);
+  filter();
+  assert.equal(links.length, 1);
+  assert.ok(!links[0].closed);
+});
+
+test("a group change drops removed contracts even during reconnect cooldown", () => {
+  const { $, S, links, ids, items, filter, advance } = watchMarket(100);
+  const old = links[0];
+  items.splice(0, 90);
+  S.current = { provider: "binance", id: "BTCUSDT" };
+  filter();
+  assert.ok(old.closed);
+  old.sendTick(ids[99], 11);
+  advance(10000);
+  assert.equal(links.length, 2);
+  assert.deepEqual(links[1].ids, ["BTCUSDT", ...ids.slice(90)]);
+  assert.equal($("count-up").textContent, "0");
+});
