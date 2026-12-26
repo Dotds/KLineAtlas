@@ -1,5 +1,13 @@
 # 烛图交付记录
 
+## 个人工作台 0.10.0-alpha.19 · 逐柱查看与历史翻页
+
+[实现与测试](https://github.com/Dotds/KLineAtlas/commit/77ad82192dd2950a5328d8faf068780e311783c4) · [验收条件](preview/ROADMAP.md) · [静态包](preview/KLineAtlas-Desk.zip) · [本机包](preview/KLineAtlas-CN.zip) · [校验清单](preview/SHA256SUMS)
+
+- 2026-12-26 增加选中柱价格、涨跌幅、收盘状态、前后移动及「回最新」。修复历史翻页残留旧光标、推送重绘打断拖动和补历史后跳回旧窗口。未改行情源、账户环境及交易逻辑。
+- 浏览器预览使用币安 BTCUSDT 永续行情，核对 360、390 像素宽的选中柱及返回，验证横滑翻页、跨屏步进、桌面双图方向键和 Esc。未在实体手机或正式账户环境验收。
+- 113 项 Node、6 项 Python 测试通过，静态包解包复测 71 项通过。两个包分别含 28 和 5 个文件，通过 `python3 preview/pack.py --check` 和 preview 目录下的 `sha256sum -c SHA256SUMS`。回退可使用 [alpha.18](https://github.com/Dotds/KLineAtlas/tree/0d1b91f5ec7b1893138104a55e3f429b47b87272/preview)。
+
 ## 个人工作台 0.10.0-alpha.18 · 手机与桌面看盘改版
 
 [实现与测试](https://github.com/Dotds/KLineAtlas/commit/40a4e3f6e567b51edabdbefca907ccfabefd48f3) · [验收条件](preview/ROADMAP.md) · [静态包](preview/KLineAtlas-Desk.zip) · [本机包](preview/KLineAtlas-CN.zip) · [校验清单](preview/SHA256SUMS)
