@@ -1,6 +1,6 @@
 # 在 Mac 上查看沪深行情
 
-适用于个人工作台 0.10.0-alpha.17。仅需本机 Python 3.11 或 3.12 和已获授权的长桥 OpenAPI 凭据。请先在[长桥开发者平台](https://open.longbridge.com/zh-CN/)核对现有权限，客户端权限与 API 权限独立。按[官方说明](https://open.longbridge.com/zh-CN/pricing)，中国大陆以外的 IP 可能收到延迟 15 分钟的数据。程序不会替你开通服务。
+适用于个人工作台 0.10.0-alpha.18。仅需本机 Python 3.11 或 3.12 和已获授权的长桥 OpenAPI 凭据。请先在[长桥开发者平台](https://open.longbridge.com/zh-CN/)核对现有权限，客户端权限与 API 权限独立。按[官方说明](https://open.longbridge.com/zh-CN/pricing)，中国大陆以外的 IP 可能收到延迟 15 分钟的数据。程序不会替你开通服务。
 
 ## 首次使用
 

@@ -1,5 +1,13 @@
 # 烛图交付记录
 
+## 个人工作台 0.10.0-alpha.18 · 手机与桌面看盘改版
+
+[实现与测试](https://github.com/Dotds/KLineAtlas/commit/40a4e3f6e567b51edabdbefca907ccfabefd48f3) · [验收条件](preview/ROADMAP.md) · [静态包](preview/KLineAtlas-Desk.zip) · [本机包](preview/KLineAtlas-CN.zip) · [校验清单](preview/SHA256SUMS)
+
+- 2026-12-26 手机采用底部导航、可展开的 24 小时行情详情、两行量价信息和自适应工具菜单。为时间轴预留高度。桌面可分别收起自选、解读，按 / 搜索。原有行情、权限和本地存储逻辑不变，未改正式服务。
+- 浏览器预览中收到 BTCUSDT 永续推送，检查 360、390 像素宽布局，验证详情收起、月 K、还原、桌面搜索和侧栏伸缩。为浏览器视口检查，未覆盖实体手机或正式登录。
+- 108 项 Node、6 项 Python 测试通过，静态包解包复测 66 项通过。两个包分别含 28 和 5 个文件，已通过 `python3 preview/pack.py --check` 和 preview 目录下的 `sha256sum -c SHA256SUMS`。回退可使用 [alpha.17](https://github.com/Dotds/KLineAtlas/tree/bb28c0afc79c7e6d6f0e2e35a5513163272c1311/preview)。
+
 ## 个人工作台 0.10.0-alpha.17 · 自选榜单隔离推送和快照
 
 [实现与测试](https://github.com/Dotds/KLineAtlas/commit/9f71158a9282c50dc2fc497303a857ae6db51705) · [验收条件](preview/ROADMAP.md) · [静态包](preview/KLineAtlas-Desk.zip) · [本机包](preview/KLineAtlas-CN.zip) · [校验清单](preview/SHA256SUMS)
