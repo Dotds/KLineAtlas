@@ -1,0 +1,187 @@
+/* Browser-only layout. Keep original button handlers, permissions and market clocks. */
+"use strict";
+const AtlasLayout = (() => {
+  const paths = {
+    看盘: "M5 4v16m7-18v16m7-13v17M3 8h4v7H3zM10 5h4v6h-4zM17 10h4v7h-4z",
+    自选: "M12 3l3 6 6.5 1-4.8 4.6 1.1 6.5L12 18 6.2 21l1.1-6.4L2.5 10 9 9Z",
+    "A 股": "M3 20h18M5 17v-4m6 4V9m6 8v-6M3 9l7-6 6 4 5-4",
+    筛选: "M3 5h18l-7 8v6l-4 2v-8Z",
+    提醒: "M5 10a7 7 0 1 1 14 0v4l2 3H3l2-3zM10 20q2 3 4 0",
+    复盘: "M3 5v5h5M3 10a9 9 0 1 1 2 8M12 7v5l4 2",
+    本机: "M3 4h18v13H3zM12 17v4m-4 0h8",
+    自选栏: "M3 4h18v16H3zM9 4v16",
+    解读栏: "M3 4h18v16H3zM15 4v16",
+    解读: "M4 3h16v18H4zM8 8h8m-8 4h8m-8 4h5",
+    多周期共振: "M2 12h5l3-9 4 18 3-9h5",
+    共振雷达: "M16 4a9 9 0 1 0 4 5M13 7a5 5 0 1 0 4 5M12 12l9-9",
+    画线: "M4 16l12-12 4 4L8 20H4zm9-9 4 4",
+    指标: "M3 4v16h18M6 15l5-7 4 4 6-8",
+    最新: "M4 12h12m-5-6 6 6-6 6m10-13v14",
+    更多: "M3 5h6v6H3zM15 5h6v6h-6zM3 15h6v6H3zM15 15h6v6h-6z",
+    大图: "M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6",
+    还原: "M9 3v6H3m18 0h-6V3M3 15h6v6m6 0v-6h6",
+    导入: "M12 16V3m-6 6 6-6 6 6M3 15v6h18v-6",
+  };
+  function icon(button, key) {
+    if (!paths[key]) return;
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    svg.setAttribute("class", "glyph");
+    const path = document.createElementNS(svg.namespaceURI, "path");
+    path.setAttribute("d", paths[key]);
+    svg.append(path);
+    button.prepend(svg);
+  }
+
+  const desktop = matchMedia("(min-width:761px)");
+  const wide = matchMedia("(min-width:1121px)");
+  let list = true, reading = wide.matches;
+  const extra = $("extraTools"), more = $("moreTools"), frames = $("frames");
+  function tools(open) {
+    more.setAttribute("aria-expanded", String(open));
+    extra.hidden = !open;
+  }
+  more.onclick = () => tools(extra.hidden);
+  extra.addEventListener("click", () => tools(false));
+  document.addEventListener("pointerdown", e => {
+    if (!extra.hidden && !$("toolRow").contains(e.target)) tools(false);
+  });
+  document.addEventListener("focusin", e => {
+    if (!$("toolRow").contains(e.target)) tools(false);
+  });
+  document.addEventListener("keydown", e => {
+    if (e.key === "Escape" && !extra.hidden) {
+      tools(false);
+      more.focus();
+    }
+    if (e.key !== "/" || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey ||
+        e.isComposing || e.defaultPrevented || !desktop.matches || S.blind ||
+        S.locked || S.pen || dialog.open || $("watch").hidden ||
+        e.target.closest("input,textarea,select,[contenteditable]")) return;
+    e.preventDefault();
+    main.classList.remove("full");
+    list = true;
+    if (!wide.matches) reading = false;
+    sync();
+    $("filter").focus();
+    $("filter").select();
+  });
+  function fitTools() {
+    const row = $("ribbon");
+    const dest = $("toolRow").clientWidth < 640 ? extra : row;
+    for (const b of $("toolRow").querySelectorAll(".secondaryTool"))
+      if (b.parentElement !== dest) dest.append(b);
+    more.hidden = !extra.children.length;
+  }
+  new ResizeObserver(fitTools).observe($("toolRow"));
+  function sync() {
+    const full = main.classList.contains("full");
+    const enabled = desktop.matches && !full && !S.locked && !S.blind && !$("watch").hidden;
+    $("sideTools").hidden = !enabled;
+    main.classList.toggle("withoutList", enabled && !list);
+    main.classList.toggle("withoutRead", enabled && !reading);
+    main.classList.toggle("withRead", enabled && reading);
+    $("showWatch").setAttribute("aria-expanded", String(list));
+    $("showRead").setAttribute("aria-expanded", String(reading));
+    const label = full ? "还原" : "大图";
+    const expand = $("expand");
+    if (expand.title !== label) {
+      expand.title = expand.textContent = label;
+      icon(expand, label);
+    }
+    const inList = !desktop.matches && main.classList.contains("list");
+    for (const b of $("nav").children) {
+      if (["看盘","自选"].includes(b.textContent))
+        b.classList.toggle("on", b.textContent === (inList ? "自选" : "看盘"));
+    }
+  }
+  $("showWatch").onclick = () => {
+    list = !list;
+    if (list && !wide.matches) reading = false;
+    sync();
+  };
+  $("showRead").onclick = () => {
+    reading = !reading;
+    if (reading && !wide.matches) list = false;
+    sync();
+  };
+  wide.addEventListener("change", () => {
+    reading = wide.matches;
+    sync();
+  });
+  desktop.addEventListener("change", sync);
+  const observer = new MutationObserver(sync);
+  observer.observe(main, {attributes:true, attributeFilter:["class"]});
+  observer.observe($("watch"), {attributes:true, attributeFilter:["hidden"]});
+  window.addEventListener("atlas-lock", () => {
+    tools(false);
+    extra.replaceChildren();
+    $("asset").hidden = true;
+    $("analysisFor").textContent = "";
+    sync();
+  });
+
+  const range = $("rangeBox"), toggle = $("rangeToggle");
+  function detail(open) {
+    range.classList.toggle("showRange", open);
+    toggle.setAttribute("aria-expanded", String(open));
+    toggle.textContent = open ? "收起" : "详情";
+  }
+  toggle.onclick = () => detail(!range.classList.contains("showRange"));
+  function barInfo([date, status, o, h, l, c, volume]) {
+    function line(...values) {
+      const group = document.createElement("span");
+      group.className = "barLine";
+      for (const value of values) {
+        const span = document.createElement("span");
+        span.textContent = value;
+        group.append(span);
+      }
+      return group;
+    }
+    $("info").replaceChildren(line(date, status, volume), line(o, h, l, c));
+  }
+  function reveal() {
+    const tab = frames.querySelector(".on");
+    if (!tab) return;
+    const a = tab.getBoundingClientRect(), b = frames.getBoundingClientRect();
+    if (a.left < b.left || a.right > b.right)
+      frames.scrollLeft += (a.left + a.right - b.left - b.right) / 2;
+  }
+  new ResizeObserver(reveal).observe(frames);
+  function decorate(parent) {
+    if (parent === $("nav")) {
+      for (const b of parent.children) icon(b, b.textContent);
+      sync();
+    } else if (parent === frames) {
+      const asset = S.current.provider === "binance" ? S.current.id.slice(0, -4) : "";
+      detail(false);
+      $("asset").dataset.asset = asset.slice(0,4);
+      $("asset").hidden = !asset;
+      $("analysisFor").textContent = S.current.code + "  /  " +
+        (S.blind ? "盲盘回放" : S.line ? "分时" : choices[S.frames[0]]);
+      requestAnimationFrame(reveal);
+    } else if (parent === $("ribbon")) {
+      tools(false);
+      extra.replaceChildren();
+      const primary = ["解读","多周期共振","画线","指标","切换沪深"];
+      for (const b of [...parent.children]) {
+        const name = b.textContent;
+        if (!primary.includes(name) && !["共振雷达","最新"].includes(name))
+          extra.append(b);
+        else {
+          if (!primary.includes(name)) b.classList.add("secondaryTool");
+          icon(b, name);
+        }
+      }
+      fitTools();
+    }
+  }
+  for (const [id, key] of Object.entries({
+    showWatch:"自选栏", showRead:"解读栏", moreTools:"更多", localImport:"导入",
+  })) icon($(id), key);
+  icon(document.querySelector("#reading h2"), "解读");
+  sync();
+  return { decorate, barInfo };
+})();
