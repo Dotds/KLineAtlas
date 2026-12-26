@@ -33,7 +33,7 @@ class Identity:
             "iss": issuer,
             "sub": self.subject,
             "aud": client_id,
-            "iat": now,
+            "iat": now, "auth_time":now, "amr":["mfa"],
             "exp": now + 300,
             "nonce": nonce,
             "email": self.email,

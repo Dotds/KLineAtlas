@@ -87,7 +87,7 @@ def home_page(site_name: str, *, display_name: str, masked_email: str, role: str
               reverse_colors: bool, revision: int, csrf: str) -> str:
     body = (
         f"<h1>烛图 · {escape(site_name)}</h1>"
-        '<p class="muted">这是你的个人首页，目前还没有自选。</p>'
+        '<p class="muted"><a href="/desk">进入看盘工作台 →</a></p>'
         '<div class="card">'
         f"<p><b>{escape(display_name)}</b> <span class=\"tag\">{escape(ROLES.get(role, role))}</span></p>"
         f'<p class="muted">{escape(masked_email)}</p>'

@@ -1,16 +1,34 @@
 # 烛图 · KLineAtlas
 
+**看盘工作台 0.10.0-alpha.6 · 个人体验**　[下载独立部署包](https://github.com/Dotds/KLineAtlas/raw/refs/heads/feat/account-workspace/preview/KLineAtlas-Desk.zip) · [快速启动与数据口径](preview/README.md) · [本轮需求及后续迭代](preview/ROADMAP.md)
+
+新增[共振订阅与站内消息](preview/README.md#共振订阅与站内消息)。展开雷达中的币安永续合约，点「订阅共振」，选区域和变化条件后保存。每次 15 分钟收盘后对照 15 分钟、1 小时和 4 小时，首次只记录基准。点「提醒」可看变化前后的周期、确认时刻和原始触点。个人体验仅前台运行，账户版需要独立部署提醒进程。
+
+「共振雷达」支持整组扫描。从主图下方或「筛选」打开，选择自选组，点「扫描自选」。一次核对最多 100 个品种，可筛选有变化、三周期或距共振区 1% 内的标的。展开结果核对来源，查看 K 线或预填价格提醒。手动开启的跟踪只在当前面板前台生效。
+
+「多周期共振」用于核对单一品种。从主图下方打开，查看同一标的 15 分钟、1 小时和 4 小时已收盘 K 线的支撑与压力。点重合区域下的周期，可看那段区域的两个原始触点。主图最多标最近的一段支撑和一段压力。历史光标同步截断三个周期，缺数据时暂停标注。
+
+「信号复盘」保留逐根回看功能。在主图下方选择信号方向和量比，再点「回看确认」，可以逐根检验之后 10 根收盘柱并直接定位首次失效。当前查看时点和每次统计使用的数据版本均可核对。仅完整观察窗进入分母，统计描述历史结构，不能直接换算为收益。
+
+将 ZIP 解压到独立目录，通过本机 HTTP 或 HTTPS 使用。自选支持中文搜索、方向键切换和币安永续 24 小时涨跌排序。「解读」展示当前查看时点的最近有效支撑和压力。在最新行情点「设提醒」，核对目标价后保存。个人体验站仅在当前浏览器保存资料，后台或关页不会提醒。
+
+**账户版 0.10.0-alpha.1 · 开发预览**　[安装与恢复](service/DEPLOY.md) · [十二版进展与待验项目](product/PROGRESS.md) · [测试记录](TESTING.md)
+
+在 `/desk` 使用私人自选与分组、市场和品种授权、移动大图、画线指标、结构解读、跨组筛选、提醒与盲盘笔记。需独立部署 PostgreSQL、OIDC 及服务进程。没有站点许可的市场保持关闭。版本号对应可试用的账户基础，后续规划功能按验收进度开放。
+
+## 个人版
+
 **v0.7.0-alpha.1**　轻量的多市场 K 线分析与回放工具。点击一个突破，看清它在哪根柱得到确认、量能如何、何时失效。图表、计算与本地导入均在浏览器完成，无前端依赖。
 
-[直接下载单文件 HTML](https://github.com/Dotds/KLineAtlas/raw/refs/heads/main/KLineAtlas.html) · [静态网站 ZIP](https://github.com/Dotds/KLineAtlas/raw/refs/heads/main/KLineAtlas-web.zip) · [完整交付记录](DELIVERY.md) · [产品需求 PDF](KLineAtlas-PRD-v0.1.pdf) · [MIT](LICENSE)
+[直接下载单文件 HTML](https://github.com/Dotds/KLineAtlas/raw/refs/heads/feat/account-workspace/KLineAtlas.html) · [静态网站 ZIP](https://github.com/Dotds/KLineAtlas/raw/refs/heads/feat/account-workspace/KLineAtlas-web.zip) · [完整交付记录](DELIVERY.md) · [产品需求 PDF](KLineAtlas-PRD-v0.1.pdf) · [MIT](LICENSE)
 
 ## 产品规划与接手
 
-[产品规划 PDF](product/KLineAtlas-Plan.pdf) · [十二版产品路线图](product/README.md) · [下载产品交接包](https://github.com/Dotds/KLineAtlas/raw/refs/heads/main/product/KLineAtlas-Handoff.zip) · [已交付与待补功能](product/BASELINE.md) · [角色与个人数据隔离设计](product/ACCESS.md)
+[产品规划 PDF](product/KLineAtlas-Plan.pdf) · [十二版产品路线图](product/README.md) · [下载产品交接包](https://github.com/Dotds/KLineAtlas/raw/refs/heads/feat/account-workspace/product/KLineAtlas-Handoff.zip) · [最初能力盘点](product/BASELINE.md) · [角色与个人数据隔离设计](product/ACCESS.md)
 
-当前版本的自选和目标价按浏览器保存。多人账户的受邀登录与会话隔离已在独立的[账户版服务](service/README.md)实现（v0.8），私人分组与云同步仍在规划。
+个人版保存在当前浏览器。账户版从空自选开始，导入只在本人勾选并确认后执行。股票与永续合约使用不同来源及许可。
 
-## 打开即看实时行情
+## 个人版看盘
 
 1. 默认打开 **BTCUSDT 永续 · 15 分钟**。选择「数字货币」「美股合约」「黄金」或「USDT 永续」。输入 `ETH`、`XAU/USD`、`NVDA.US` 直接查看对应的币安 USDT 永续。窄屏可从图表标题旁切换。
 2. 查看主图上方的成交价、标记价、指数价、资金费率和结算时间。「盘口」展示五档与聚合成交。「预警」可设置一次性目标价。支撑、压力、放量突破与结构失效以当前图表为准。

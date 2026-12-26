@@ -1,4 +1,5 @@
 """OpenID Connect 授权码流程（PKCE）。令牌校验交给维护中的 Authlib。"""
+
 from __future__ import annotations
 
 # Authlib 优先使用 httpx2，它的异常类型与 httpx 不同，按实际使用的库捕获。
@@ -21,8 +22,15 @@ class OidcError(Exception):
 
 
 class OidcAdapter:
-    def __init__(self, *, issuer: str, client_id: str, client_secret: str | None,
-                 scopes: str, redirect_uri: str):
+    def __init__(
+        self,
+        *,
+        issuer: str,
+        client_id: str,
+        client_secret: str | None,
+        scopes: str,
+        redirect_uri: str,
+    ):
         self.issuer = issuer.rstrip("/")
         self.client_id = client_id
         self.redirect_uri = redirect_uri
@@ -32,7 +40,11 @@ class OidcAdapter:
             client_id=client_id,
             client_secret=client_secret,
             server_metadata_url=self.issuer + "/.well-known/openid-configuration",
-            client_kwargs={"scope": scopes, "code_challenge_method": "S256", "timeout": 10.0},
+            client_kwargs={
+                "scope": scopes,
+                "code_challenge_method": "S256",
+                "timeout": 10.0,
+            },
         )
 
     async def _client(self):
@@ -43,11 +55,19 @@ class OidcAdapter:
             raise OidcError("身份提供方签发方与配置不符")
         return client
 
-    async def authorization_url(self, *, state: str, nonce: str, code_verifier: str) -> str:
+    async def authorization_url(
+        self, *, state: str, nonce: str, code_verifier: str
+    ) -> str:
         try:
             client = await self._client()
             result = await client.create_authorization_url(
-                self.redirect_uri, state=state, nonce=nonce, code_verifier=code_verifier)
+                self.redirect_uri,
+                max_age=0,
+                prompt="login",
+                state=state,
+                nonce=nonce,
+                code_verifier=code_verifier,
+            )
         except http.HTTPError as error:
             raise OidcUnavailable from error
         return result["url"]
@@ -57,7 +77,8 @@ class OidcAdapter:
         try:
             client = await self._client()
             token = await client.fetch_access_token(
-                self.redirect_uri, code=code, code_verifier=code_verifier)
+                self.redirect_uri, code=code, code_verifier=code_verifier
+            )
             claims = await client.parse_id_token(token, nonce=nonce, leeway=60)
         except http.HTTPError as error:
             raise OidcUnavailable from error
@@ -73,6 +94,8 @@ class OidcAdapter:
             raise OidcError("身份提供方未返回主体或邮箱")
         return {
             "issuer": self.issuer,
+            "auth_time": data.get("auth_time"),
+            "mfa": isinstance(data.get("amr"), list) and "mfa" in data["amr"],
             "subject": str(subject),
             "email": str(email),
             # 是否已验证由登录事务判断，只接受严格的布尔真值。

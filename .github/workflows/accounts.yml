@@ -1,0 +1,68 @@
+name: Account acceptance
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  postgres-browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: ephemeral-ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s
+          --health-timeout 5s --health-retries 10
+    defaults:
+      run:
+        working-directory: service
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements-browser.txt
+      - run: python -m playwright install --with-deps chromium
+      - name: Require all acceptance checks
+        env:
+          ATLAS_TEST_ADMIN_URL: postgresql://postgres:ephemeral-ci@127.0.0.1:5432/postgres
+        run: |
+          python -m pytest -ra --junitxml=report.xml
+          python -c "import xml.etree.ElementTree as ET; root=ET.parse('report.xml'); assert not root.findall('.//skipped') and root.findall('.//testcase')"
+  image-install:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: disposable
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s
+          --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: docker build -t atlas-ci -f service/Dockerfile .
+      - name: Install, migrate twice and boot the non-root image
+        run: |
+          docker run --rm -i --network host --no-healthcheck \
+            -e ATLAS_DISPOSABLE=1 -e ATLAS_DB_NAME=atlas_ci_install \
+            -e ATLAS_ADMIN_DATABASE_URL=postgresql://postgres:disposable@127.0.0.1:5432/postgres \
+            -e ATLAS_DB_OWNER_PASSWORD=testowner -e ATLAS_DB_APP_PASSWORD=testapp \
+            -e ATLAS_OWNER_DATABASE_URL=postgresql://atlas_owner:testowner@127.0.0.1:5432/atlas_ci_install \
+            -e ATLAS_DATABASE_URL=postgresql://atlas_app:testapp@127.0.0.1:5432/atlas_ci_install \
+            -e ATLAS_ORIGIN=http://127.0.0.1:18182 -e ATLAS_SITE_SLUG=ci-install \
+            -e ATLAS_OIDC_ISSUER=https://id.example.test -e ATLAS_OIDC_CLIENT_ID=ci \
+            atlas-ci bash -s < service/tests/install.sh

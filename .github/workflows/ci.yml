@@ -24,3 +24,10 @@ jobs:
         run: |
           python3 build.py --check
           sha256sum -c SHA256SUMS
+      - name: Check roadmap and offline handoff archive
+        run: python3 product/plan.py --check --pack
+      - name: Verify browser-only trial from shared sources
+        run: |
+          python3 preview/build.py "$RUNNER_TEMP/atlas-trial"
+          for asset in "$RUNNER_TEMP"/atlas-trial/*.js; do node --check "$asset"; done
+          node --test preview/local.test.mjs

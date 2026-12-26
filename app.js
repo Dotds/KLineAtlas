@@ -385,6 +385,11 @@ function sources(){
     <div class="row"><small id="directoryStatus"></small><button class="bt" id="refreshInfo">刷新目录</button></div>
     <p class="small">自选最多新增 50 个，保存在当前浏览器。没有对应合约时不会改用其他品种。</p>
   </article>
+  <article class="panel"><h2>迁移到我的账户</h2>
+    <p class="copy">仅勾选自己新增的品种。文件只含代码，不包含目标价、提醒、账户或行情。到账户版「自选 → 添加」确认品种和合约类型。</p>
+    <div class="contracts">${[...new Set([...symbols.slice(base),...pending])].filter(x=>/^[A-Z0-9./_-]{1,32}$/.test(x)).map(x=>`<label><input type="checkbox" name="migrate" value="${x}"> ${x}</label>`).join('')||'暂无新增代码'}</div>
+    <button class="bt" id="exportWatch">导出勾选代码</button>
+  </article>
   <article class="panel"><span class="tag green">成交价 · 推送</span><h2>数字货币、黄金、美股合约</h2>
     <p class="copy">自选接收币安行情推送，主图标的另接聚合成交与原生 K 线。标记与指数单列。断线时优先重连币安，同一合约的快照会单独标明。</p>
     <div class="contracts">${P.keys.filter(P.available).map(k=>`<button class="bt" data-link="${symbols.indexOf(k)}">${P.pair(k)}</button>`).join('')}</div>
@@ -477,6 +482,12 @@ document.addEventListener('click',e=>{
     seek(+d.index+1,false,true);return go(0);
   }
   switch(x.id){
+    case 'exportWatch':{
+      const codes=[...document.querySelectorAll('input[name="migrate"]:checked')].map(el=>el.value);
+      if(!codes.length||codes.length>50)return observe('请勾选本人新增的 1–50 个品种');
+      const a=document.createElement('a'),file=new Blob([JSON.stringify({format:'atlas-list/1',codes})],{type:'application/json'});
+      a.href=URL.createObjectURL(file);a.download='atlas-list.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000);return;
+    }
     case 'refreshInfo':return loadDirectory();
     case 'clear':
       if(active>=base)pick(start,'market');

@@ -12,7 +12,6 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any
 from urllib.parse import quote, urlsplit
 
 from starlette.applications import Starlette
@@ -21,17 +20,20 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from starlette.routing import Route
 
-from . import pages
+from . import management, pages
+from . import market as market_routes
+from . import private, watch, sources, research, alerts, privacy, live
 from .config import Config
 from .db import create_pool, set_context, transaction
 from .oidc import OidcAdapter, OidcError, OidcUnavailable
 from .security import browser_category, mask_email, new_state, new_token, safe_return_to, same, token_hash
+from .web import api_error, csrf_ok, trace_of as _trace
 
 log = logging.getLogger("atlas.service")
 STATIC = Path(__file__).with_name("static")
-ALLOWED_RETURN_PATHS = {"/", "/sessions", "/login"}
+ALLOWED_RETURN_PATHS = {"/desk","/", "/sessions", "/login"}
 CSP = ("default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; "
-       "style-src 'unsafe-inline'; script-src 'self'; connect-src 'self'")
+       "style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'")
 def content_security_policy(issuer_origin: str) -> str:
     """表单提交后会跳转到身份提供方，form-action 需要放行该来源。"""
     return CSP.replace("form-action 'self'", f"form-action 'self' {issuer_origin}", 1)
@@ -71,6 +73,7 @@ FAILURES = {
 @dataclass(frozen=True)
 class Principal:
     session_id: str
+    membership_id: str
     site_id: str
     user_id: str
     role: str
@@ -158,17 +161,6 @@ def _iso(value: datetime | None) -> str | None:
     return value.isoformat() if value else None
 
 
-def _trace(request: Request) -> str:
-    return request.scope.get("state", {}).get("trace_id", "")
-
-
-def api_error(request: Request, status: int, code: str, message: str, details: dict | None = None) -> JSONResponse:
-    body: dict[str, Any] = {"code": code, "message": message, "trace_id": _trace(request)}
-    if details is not None:
-        body["details"] = details
-    return JSONResponse(body, status_code=status)
-
-
 def html_error(request: Request, status: int, message: str) -> HTMLResponse:
     return HTMLResponse(pages.error_page(request.app.state.site["name"], message), status_code=status)
 
@@ -183,9 +175,9 @@ async def authenticate(conn, request: Request, honor_lock: bool = True) -> Princ
     digest = token_hash(token)
     await set_context(conn, session_token_hash=digest)
     cur = await conn.execute(
-        "SELECT id, site_id, user_id, csrf_token, browser, last_active_at,"
-        " (expires_at <= now()) AS expired,"
-        " (last_active_at <= now() - make_interval(secs => %(idle)s)) AS idle,"
+        "SELECT id, site_id, user_id, membership_id, csrf_token, browser, last_active_at,"
+        " (expires_at <= clock_timestamp()) AS expired,"
+        " (last_active_at <= clock_timestamp() - make_interval(secs => %(idle)s)) AS idle,"
         " (last_auth_at > now() - make_interval(secs => %(step_up)s)) AS step_up_fresh"
         " FROM atlas.sessions WHERE token_hash = %(digest)s AND revoked_at IS NULL",
         {"idle": config.session_idle_seconds, "step_up": config.step_up_seconds, "digest": digest})
@@ -206,6 +198,8 @@ async def authenticate(conn, request: Request, honor_lock: bool = True) -> Princ
     member = await cur.fetchone()
     if not member or member["status"] != "active":
         raise AuthFailure("membership_inactive")
+    await set_context(conn, site_id=row["site_id"], user_id=row["user_id"],
+                       member_id=row["membership_id"], role=member["role"])
     if honor_lock and request.cookies.get(config.lock_cookie):
         # 成员已请求退出但没有完成（离线或被拒）：下次能连上服务器时直接撤销会话，
         # 不再展示任何内容。标记本身不携带权限，被伪造的后果只是会话结束。
@@ -213,7 +207,8 @@ async def authenticate(conn, request: Request, honor_lock: bool = True) -> Princ
                            (row["id"],))
         raise AuthFailure("logged_out")
     return Principal(
-        session_id=str(row["id"]), site_id=str(row["site_id"]), user_id=str(row["user_id"]),
+        session_id=str(row["id"]), membership_id=str(row["membership_id"]),
+        site_id=str(row["site_id"]), user_id=str(row["user_id"]),
         role=member["role"], authz_version=member["authz_version"], csrf_token=row["csrf_token"],
         browser=row["browser"], last_active_at=row["last_active_at"], step_up_fresh=row["step_up_fresh"],
         display_name=member["display_name"], email=member["email"])
@@ -235,6 +230,18 @@ def requires_session(page: bool = False):
                             "/login?reason=" + failure.code + "&return_to=" + quote(request.url.path, safe="/"),
                             status_code=303)
                     return clear_lock_cookie(response, request.app.state.config)
+                binding=request.headers.get("X-CSRF-Token")
+                if request.method=="GET" and binding is not None and not same(binding,principal.csrf_token):
+                    return api_error(request,401,"session_changed","此标签页的身份已变更")
+                if request.method in ("POST","PUT","PATCH","DELETE") and request.url.path.startswith("/api/v1/admin/"):
+                    actor=await (await conn.execute("SELECT atlas.check_member_version(%s) AS ok",(principal.authz_version,))).fetchone()
+                    if not actor["ok"]:return api_error(request,403,"changed","操作人权限已变化")
+                pending=await (await conn.execute("SELECT 1 FROM atlas.private_objects WHERE kind='erase'")).fetchone()
+                if pending and request.url.path!="/api/v1/me/withdraw":
+                    if page:
+                        return HTMLResponse(pages._layout("注销等待期",
+                            '<h1>账户已冻结</h1><p>提交注销后 7 天内可撤回。</p><button id="withdraw">撤回并重新登录</button>',principal.csrf_token))
+                    return api_error(request,403,"closing","账户已冻结")
                 return await handler(request, principal, conn)
         return wrapper
     return decorate
@@ -252,20 +259,6 @@ def optional_session(handler):
                 principal = None
             return await handler(request, principal, conn)
     return wrapper
-
-
-def csrf_ok(request: Request, principal: Principal | None = None) -> bool:
-    """状态变更要求同源来源，并且请求头与表单里的令牌都等于会话里的令牌。"""
-    if request.headers.get("origin") != request.app.state.config.origin:
-        return False
-    if request.headers.get("sec-fetch-site") not in (None, "same-origin", "none"):
-        return False
-    if principal is None:
-        return True
-    sent = request.headers.get("x-csrf-token")
-    if not sent:
-        return False
-    return same(sent, principal.csrf_token)
 
 
 async def touch(conn, principal: Principal) -> None:
@@ -474,7 +467,7 @@ async def callback(request: Request) -> Response:
         cur = await conn.execute(
             "UPDATE atlas.auth_requests SET consumed_at = now()"
             " WHERE id = %s AND consumed_at IS NULL AND expires_at > now()"
-            " RETURNING invite_id, purpose, nonce, code_verifier, return_to", (state,))
+            " RETURNING invite_id, purpose, nonce, code_verifier, return_to, created_at", (state,))
         auth = await cur.fetchone()
     if not auth:
         return finish(html_error(request, 400, "登录请求无效或已过期，请重新开始。"))
@@ -485,6 +478,9 @@ async def callback(request: Request) -> Response:
     except OidcError:
         return finish(html_error(request, 401, "身份确认失败，请重新登录。"))
 
+    stamp=identity.get("auth_time")
+    if type(stamp) is not int or not int(auth["created_at"].timestamp())-3 <= stamp <= time.time()+30 or time.time()-stamp > config.step_up_seconds:
+        return finish(html_error(request,401,"需要身份提供方确认本次登录时间。"))
     if auth["purpose"] == "step_up":
         token, csrf = new_token(), new_token()
         async with transaction(app.state.pool) as conn:
@@ -500,6 +496,8 @@ async def callback(request: Request) -> Response:
                 (principal.user_id, identity["issuer"], identity["subject"]))
             if not await cur.fetchone():
                 return finish(html_error(request, 403, "再次确认的身份与当前会话不符。"))
+            if principal.role in ("owner","admin","auditor") and not identity.get("mfa"):
+                return finish(html_error(request,403,"管理身份须完成多因素验证。"))
             # 通过后轮换会话令牌与防跨站请求令牌。
             await conn.execute(
                 "UPDATE atlas.sessions SET token_hash = %s, csrf_token = %s, last_auth_at = now(), last_active_at = now()"
@@ -512,14 +510,21 @@ async def callback(request: Request) -> Response:
         return finish(response)
 
     token, csrf = new_token(), new_token()
-    async with transaction(app.state.pool) as conn:
-        cur = await conn.execute(
-            "SELECT outcome FROM atlas.auth_complete_login(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
-            (app.state.site["site_id"], auth["invite_id"], identity["issuer"], identity["subject"],
-             identity["email"], identity["email_verified"], identity["display_name"],
-             browser_category(request.headers.get("user-agent", "")), token_hash(token), csrf,
-             config.session_max_seconds))
-        result = await cur.fetchone()
+    class MissingMFA(Exception):
+        pass
+    try:
+        async with transaction(app.state.pool) as conn:
+            cur = await conn.execute(
+                "SELECT outcome,role FROM atlas.auth_complete_login(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                (app.state.site["site_id"], auth["invite_id"], identity["issuer"], identity["subject"],
+                 identity["email"], identity["email_verified"], identity["display_name"],
+                 browser_category(request.headers.get("user-agent", "")), token_hash(token), csrf,
+                 config.session_max_seconds))
+            result = await cur.fetchone()
+            if result and result["outcome"]=="ok" and result["role"] in ("owner","admin","auditor") and not identity.get("mfa"):
+                raise MissingMFA
+    except MissingMFA:
+        return finish(html_error(request,403,"管理身份须完成多因素验证。"))
     outcome = result["outcome"] if result else "invalid"
     if outcome != "ok":
         message, status = OUTCOMES.get(outcome, ("无法完成登录，请重新开始。", 400))
@@ -549,7 +554,7 @@ async def me(request: Request, principal: Principal, conn) -> Response:
 async def list_sessions(conn, principal: Principal, config: Config) -> list[dict]:
     cur = await conn.execute(
         "SELECT id, browser, created_at, last_active_at, (id = %(current)s) AS current,"
-        " (last_active_at <= now() - make_interval(secs => %(idle)s)) AS locked"
+        " (last_active_at <= clock_timestamp() - make_interval(secs => %(idle)s)) AS locked"
         " FROM atlas.sessions"
         " WHERE site_id = %(site)s AND user_id = %(user)s AND revoked_at IS NULL AND expires_at > now()"
         " ORDER BY (id = %(current)s) DESC, last_active_at DESC",
@@ -719,7 +724,22 @@ async def account_js(request: Request) -> Response:
     return Response((STATIC / "account.js").read_bytes(), media_type="text/javascript")
 
 
-def create_app(config: Config, *, oidc: OidcAdapter | None = None) -> Starlette:
+async def desk(request,principal,conn):
+    from html import escape
+    return HTMLResponse((STATIC / "desk.html").read_text(encoding="utf8").replace("{{csrf}}",escape(principal.csrf_token)))
+
+
+async def asset(request):
+    name=request.path_params["asset"]
+    if name in ("chart.js","studies.js","engine.js"):
+        path=STATIC.parents[2]/name
+    elif name in ("desk.js","desk.css","tools.js","panels.js","plot.js","review.js","review-ui.js","confluence.js","confluence-ui.js","radar.js","radar-ui.js","subscription.js","subscription-ui.js","subscription-review.js"):
+        path=STATIC/name
+    else:return Response(status_code=404)
+    return Response(path.read_bytes(),media_type="text/css" if name.endswith(".css") else "text/javascript")
+
+
+def create_app(config: Config, *, oidc: OidcAdapter | None = None, market=None) -> Starlette:
     @asynccontextmanager
     async def lifespan(app: Starlette):
         pool = create_pool(config.database_url, max_size=config.pool_max)
@@ -734,17 +754,38 @@ def create_app(config: Config, *, oidc: OidcAdapter | None = None) -> Starlette:
             app.state.pool, app.state.site = pool, site
             yield
         finally:
+            if isinstance(app.state.market,sources.Sources):await app.state.market.close()
             await pool.close()
 
     page, api = requires_session(page=True), requires_session()
     app = Starlette(routes=[
         Route("/", page(home)),
+        Route("/desk",page(desk)),
+        Route("/desk-assets/{asset}",asset),
         Route("/sessions", page(sessions_page)),
         Route("/login", login_page),
         Route("/auth/start", join_page),
         Route("/auth/step-up", step_up_page),
         Route("/auth/begin", begin, methods=["POST"]),
         Route("/auth/callback", callback),
+        Route("/api/v1/me/watchlists",api(private.endpoint(watch.watch)),methods=["GET","POST"]),
+        Route("/api/v1/me/watchlists/{gid}",api(private.endpoint(watch.watch)),methods=["PATCH"]),
+        Route("/api/v1/me/watchlists/{gid}/remove",api(private.endpoint(watch.watch)),methods=["POST"]),
+        Route("/api/v1/me/watchlists/batch",api(private.endpoint(watch.watch)),methods=["POST"]),
+        Route("/api/v1/me/watchlists/preview",api(private.endpoint(watch.watch)),methods=["POST"]),
+        Route("/api/v1/me/changes",api(private.endpoint(watch.changes))),
+        Route("/api/v1/me/settings/{kind}",api(private.endpoint(research.settings)),methods=["GET","PUT"]),
+        Route("/api/v1/me/journal",api(private.endpoint(research.journal)),methods=["GET","POST","DELETE"]),
+        Route("/api/v1/me/events",api(private.endpoint(research.archive)),methods=["GET","POST"]),
+        Route("/api/v1/me/replay",api(private.endpoint(research.replay)),methods=["POST"]),
+        Route("/api/v1/me/scans",api(private.endpoint(research.candidates)),methods=["POST"]),
+        Route("/api/v1/me/scans/evaluate",api(private.endpoint(research.evaluate))),
+        Route("/api/v1/me/scans/cancel",api(private.endpoint(research.cancel)),methods=["POST"]),
+        Route("/api/v1/me/alerts",api(private.endpoint(alerts.alerts)),methods=["GET","POST","DELETE"]),
+        Route("/api/v1/me/inbox",api(private.endpoint(alerts.inbox)),methods=["GET","POST"]),
+        Route("/api/v1/me/privacy",api(private.endpoint(privacy.privacy)),methods=["POST"]),
+        Route("/api/v1/me/withdraw",api(private.endpoint(privacy.privacy)),methods=["POST"]),
+        Route("/api/v1/me/export/{key}",api(private.endpoint(privacy.privacy))),
         Route("/api/v1/me", api(me)),
         Route("/api/v1/me/sessions", api(my_sessions)),
         Route("/api/v1/me/touch", api(touch_session), methods=["POST"]),
@@ -754,6 +795,25 @@ def create_app(config: Config, *, oidc: OidcAdapter | None = None) -> Starlette:
         Route("/api/v1/me/preferences", api(get_preferences)),
         Route("/api/v1/me/preferences", api(patch_preferences), methods=["PATCH"]),
         Route("/static/account.js", account_js),
+        Route("/api/v1/me/capabilities", api(market_routes.capabilities)),
+        Route("/api/v1/instruments", api(market_routes.instruments)),
+        Route("/api/v1/live",api(live.live)),
+        Route("/api/v1/quotes", api(market_routes.market_request)),
+        Route("/api/v1/bars", api(market_routes.market_request)),
+        Route("/api/v1/depth", api(market_routes.market_request)),
+        Route("/api/v1/admin/members", api(management.list_members)),
+        Route("/api/v1/admin/members/{member_id}", api(management.set_member_status), methods=["PATCH"]),
+        Route("/api/v1/admin/members/{member_id}/grants", api(management.put_grants), methods=["PUT"]),
+        Route("/api/v1/admin/members/{member_id}/policy",api(management.policy)),
+        Route("/api/v1/admin/members/{member_id}/govern",api(management.govern),methods=["PUT"]),
+        Route("/api/v1/admin/invitations", api(management.create_invitation), methods=["POST"]),
+        Route("/api/v1/admin/transfers", api(management.create_transfer), methods=["POST"]),
+        Route("/api/v1/admin/transfers/{transfer_id}/accept", api(management.accept_transfer), methods=["POST"]),
+        Route("/api/v1/admin/transfers/{transfer_id}", api(management.cancel_transfer), methods=["DELETE"]),
+        Route("/api/v1/admin/directory",api(management.directory)),
+        Route("/api/v1/admin/members/{member_id}/revoke",api(management.revoke_devices),methods=["POST"]),
+        Route("/api/v1/admin/status",api(management.status)),
+        Route("/api/v1/admin/audit", api(management.list_audit)),
         Route("/healthz", health),
     ], lifespan=lifespan)
     app.state.config = config
@@ -762,6 +822,7 @@ def create_app(config: Config, *, oidc: OidcAdapter | None = None) -> Starlette:
         client_secret=config.oidc_client_secret, scopes=config.oidc_scopes,
         redirect_uri=config.redirect_uri)
     app.state.limiter = RateLimiter(config.auth_rate_per_minute)
+    app.state.market = market or sources.Sources()
     issuer = urlsplit(config.oidc_issuer)
     app.add_middleware(Guard, csp=content_security_policy(f"{issuer.scheme}://{issuer.netloc}"),
                        secure=config.secure_cookies)

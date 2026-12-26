@@ -1,10 +1,21 @@
-# 烛图账户版服务（v0.8）
+# 烛图账户版服务　0.10.0-alpha.1
 
-邀请制登录、会话与身份隔离的只读服务。本目录与个人版静态站相互独立：个人版仍由 `index.html`、`server.py` 与 `build.py` 组成，不依赖这里的任何文件；账户版不读取个人版的 `atlas.v3` 与 `atlas.monitor.v4`。
+[从空环境部署、接入和恢复](DEPLOY.md) · [需求和证据](../product/PROGRESS.md) · [复测](../TESTING.md)
 
-现有 `server.py` 是单人本机网关，不是多人服务，不要把它用于账户版。
+工作台入口为 `/desk`。受邀后使用本人身份登录，默认空自选，管理员只管理权限和身份。个人版仍由根目录构建，账户版不会自动上传个人版浏览器数据。使用「导出所选」和「导入本人代码」显式迁移。两种服务请分别部署。
 
-## 已实现范围
+## 账户版能力
+
+| 版本 | 入口和主要实现 |
+|---|---|
+| v0.9 | 管理、邀请、委派与审计，见 management.py、authz.py |
+| v0.10–11 | 自选、批量预览、分组与同步，见 private.py、watch.py |
+| v0.12 | 来源、目录、流与市场时段，见 sources.py、catalogue.py、live.py |
+| v0.13–14 | 看盘、联动、指标和个人画线，见 static/desk.js、plot.js、tools.js |
+| v0.15–18 | 结构档案、跨组筛选、站内提醒、盲盘笔记，见 research.py、structure.cjs、alerts.py、static/panels.js |
+| v1.0 预研 | 个人导出、注销、恢复，见 privacy.py、maintenance.py。正式放行待验收 |
+
+## v0.8 登录基础
 
 | 需求 | 内容 |
 |---|---|
@@ -14,8 +25,6 @@
 | R08-4 撤销设备 | 会话列表、逐台撤销、退出全部 |
 | R08-5 安全换人 | 退出即撤销、跨标签广播失效、清空本地状态、丢弃过期响应 |
 | R08-6 登录回跳 | 只保存已登记的本站路径，未知路径回到本人首页 |
-
-尚未包含行情接口、自选与分组、管理接口和后台任务。签发邀请在 v0.8 只能通过部署命令行完成，管理页面属于 v0.9。
 
 ## 目录
 
@@ -35,7 +44,7 @@ tests/            真实 PostgreSQL 与真实 HTTP 的测试，含浏览器双�
 
 ## 依赖
 
-Python 3.11 及以上。安装 `requirements.lock`；测试另装 `requirements-dev.txt`；浏览器用例另装 `requirements-browser.txt` 并执行 `python -m playwright install chromium`。这些依赖只属于账户版，不进入个人版构建白名单。
+验证环境使用 Python 3.12、Node 22、PostgreSQL 16 及其客户端工具。安装 `requirements.lock`；测试另装 `requirements-dev.txt`；浏览器用例另装 `requirements-browser.txt` 并执行 `python -m playwright install chromium`。这些依赖只属于账户版，不进入个人版构建白名单。
 
 ## 配置
 
@@ -55,17 +64,7 @@ Python 3.11 及以上。安装 `requirements.lock`；测试另装 `requirements-
 
 ## 部署
 
-```sh
-cd service
-python -m atlas_service.cli bootstrap-db
-python -m atlas_service.cli migrate
-python -m atlas_service.cli init-site --name 烛图
-python -m atlas_service.cli bootstrap-owner --email you@example.com
-python -m atlas_service.cli invite --email friend@example.com
-python -m uvicorn atlas_service.main:app --host 127.0.0.1 --port 8080 --no-server-header --no-access-log
-```
-
-`bootstrap-owner` 与 `invite` 会打印一次性邀请链接。服务本身不终止 TLS，生产环境需放在同源 HTTPS 反向代理之后，并保持 `ATLAS_ORIGIN` 与对外地址一致。
+按[部署手册](DEPLOY.md)完成建库、两次迁移核对、首站主邀请、工作进程与维护调度。身份方的真实回调与各市场许可分开验收。
 
 ## 接口
 
@@ -81,6 +80,19 @@ python -m uvicorn atlas_service.main:app --host 127.0.0.1 --port 8080 --no-serve
 | `POST /api/v1/logout` | 退出当前或全部设备 |
 | `DELETE /api/v1/me/sessions/{id}` | 撤销本人某一台设备 |
 | `GET /api/v1/me/preferences`、`PATCH /api/v1/me/preferences` | 涨跌配色偏好 |
+| `GET /api/v1/me/capabilities` | 本人有效行情授权与授权版本 |
+| `GET /api/v1/instruments`、`GET /api/v1/quotes`、`GET /api/v1/bars`、`GET /api/v1/depth` | 品种搜索、报价、历史与盘口；先核对授权再取数 |
+| `GET /api/v1/admin/members`、`PATCH /api/v1/admin/members/{id}`、`PUT /api/v1/admin/members/{id}/grants` | 成员、状态与授权管理 |
+| `POST /api/v1/admin/invitations`、`GET /api/v1/admin/audit` | 邀请与审计 |
+| `POST /api/v1/admin/transfers`、`POST /api/v1/admin/transfers/{id}/accept`、`DELETE /api/v1/admin/transfers/{id}` | 站主交接 |
+| `GET /desk`、`GET /api/v1/live` | 工作台、当前永续合约的流 |
+| `/api/v1/me/watchlists`、`/me/changes` | 本人分组、预览、批量操作与同步 |
+| `/api/v1/me/settings/{kind}`、`/me/events`、`/me/scans` | 个人配置、结构档案与筛选任务 |
+| `/api/v1/me/alerts`、`/me/inbox`、`/me/journal`、`/me/replay` | 本人提醒、消息、笔记、回放 |
+| `/api/v1/me/privacy`、`/me/withdraw`、`/me/export/{key}` | 本人导出、申请注销、撤回 |
+| `/api/v1/admin/status`、`/admin/directory` | 来源健康、轮询状态与授权目录 |
+
+上表简写的 /me 和 /admin 均以 /api/v1 开头。具体方法和分支见 [app.py](atlas_service/app.py)。私人写入需携带会话绑定的防跨站请求令牌，版本化操作需 If-Match，客户端应先刷新再决定如何处理冲突。
 
 ## 安全设计
 
@@ -98,8 +110,6 @@ python -m uvicorn atlas_service.main:app --host 127.0.0.1 --port 8080 --no-serve
 ```sh
 cd service
 export ATLAS_TEST_ADMIN_URL=postgresql://postgres@127.0.0.1:5432/postgres
-export ATLAS_DB_OWNER_PASSWORD=...
-export ATLAS_DB_APP_PASSWORD=...
 python -m pytest
 python -m pytest -m "not browser"
 ```
@@ -108,7 +118,6 @@ python -m pytest -m "not browser"
 
 ## 已知限制
 
-- 真实身份提供方的登录尚未验证：需要域名与回调配置。目前只在受控测试环境用标准 OIDC 测试提供方验证了适配器。
-- 只在 Python 3.11 上运行过；仓库推荐 3.12，本服务尚未在该版本上验证。
-- 单进程、单站点，没有后台任务与审计表（属于 v0.9）。授权事务表只增不删，需要定期清理。
-- 登录限流按来源地址计数。部署在反向代理之后时，所有请求会共用代理地址的额度，需按实际来源调整 `ATLAS_AUTH_RATE_PER_MINUTE`。
+- 真实身份服务和获授权的行情网关需要在目标站逐项验证。测试身份方只供隔离测试使用。
+- 单站、单库、一个提醒进程。质量报告以进程为单位，重启会清空统计。采样式价格提醒可能错过两个采样点之间的穿越。
+- 反向代理后的登录限流会按来源地址合并，需要按站点入口调整并监测。值守、备份、删除台账和维护计划由部署者配置。

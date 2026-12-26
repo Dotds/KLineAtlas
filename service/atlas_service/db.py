@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 from psycopg.rows import dict_row
 from psycopg_pool import AsyncConnectionPool
 
-CONTEXT_KEYS = ("site_id", "user_id", "session_token_hash", "auth_state")
+CONTEXT_KEYS = ("site_id", "user_id", "session_token_hash", "auth_state", "member_id", "role")
 
 
 def create_pool(dsn: str, *, max_size: int = 8) -> AsyncConnectionPool:

@@ -1,0 +1,16 @@
+**
+!engine.js
+!chart.js
+!studies.js
+!service/
+!service/requirements.lock
+!service/atlas_service/
+!service/atlas_service/*.py
+!service/atlas_service/structure.cjs
+!service/atlas_service/subscription.cjs
+!service/atlas_service/migrations/
+!service/atlas_service/migrations/*.sql
+!service/atlas_service/static/
+!service/atlas_service/static/*.js
+!service/atlas_service/static/*.css
+!service/atlas_service/static/desk.html

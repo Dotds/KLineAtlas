@@ -1,10 +1,10 @@
 # 烛图 KLineAtlas　产品设计与版本规划
 
-**规划稿 1.0 · 2026-12-21**　当前应用（个人版静态站）为 [v0.7.0-alpha.1](https://github.com/Dotds/KLineAtlas/tree/2d2254dbb4a1fedf923e21b71972444a8707c09b)，账户版服务为 0.8.0-alpha.1。v0.8 已实现并验收，其余十一版为待实现需求。版本表示交付次序，未约定发布日期。
+**规划基线 2026-12-21**　个人版原始基线为 [v0.7.0-alpha.1](https://github.com/Dotds/KLineAtlas/tree/2d2254dbb4a1fedf923e21b71972444a8707c09b)。账户版 0.10.0-alpha.1 已覆盖十二版中的多项功能。请先读[逐版进展和验收缺口](PROGRESS.md)，再读各版需求。原评审 PDF 保留规划时的快照。
 
 [能力盘点](BASELINE.md) · [账户与权限矩阵](ACCESS.md) · [页面设计](UX.md) · [数据与接口](CONTRACTS.md) · [接手手册](HANDOFF.md) · [机器可读任务清单](backlog.json)
 
-[阅读 19 页规划评审稿](KLineAtlas-Plan.pdf) · [下载完整交接包](https://github.com/Dotds/KLineAtlas/raw/refs/heads/main/product/KLineAtlas-Handoff.zip)
+[阅读 19 页规划评审稿](KLineAtlas-Plan.pdf) · [下载完整交接包](https://github.com/Dotds/KLineAtlas/raw/refs/heads/feat/account-workspace/product/KLineAtlas-Handoff.zip)
 
 PDF 第 5 页为双用户界面示意，第 7 至 18 页逐版列出功能与验收。
 
@@ -28,8 +28,8 @@ v0.8 的实现与证据见 [v0.8 实施记录](releases/v0.8.md) 与 [账户版�
 
 | 版本 | 交付主题 | 用户验收结果 |
 |---|---|---|
-| [v0.8](releases/v0.8.md)（已验收） | 邀请登录与会话隔离 | 换人登录后看不到上一个人的数据 |
-| [v0.9](releases/v0.9.md) | 成员管理与行情授权 | 同站用户可用市场与品种可不同 |
+| [v0.8](releases/v0.8.md)（受控验证） | 邀请登录与会话隔离 | 换人登录后看不到上一个人的数据 |
+| [v0.9](releases/v0.9.md)（受控验证） | 成员管理与行情授权 | 同站用户可用市场与品种可不同 |
 | [v0.10](releases/v0.10.md) | 每人独立的自选与分组 | 两人关注同一只股票仍可独立分组 |
 | [v0.11](releases/v0.11.md) | 旧自选迁移与跨设备同步 | 旧数据由本人确认，两端冲突可恢复 |
 | [v0.12](releases/v0.12.md) | 行情质量与沪深港授权接入 | 价格能溯源，过期、休市与断流分开 |

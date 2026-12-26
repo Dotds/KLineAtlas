@@ -186,7 +186,7 @@
       "version": "0.8",
       "title": "邀请登录与会话隔离",
       "file": "releases/v0.8.md",
-      "status": "已验收",
+      "status": "受控验证",
       "dependencies": "v0.7.0-alpha.1",
       "baseline": [
         "B17",
@@ -256,7 +256,7 @@
       "version": "0.9",
       "title": "成员管理与行情授权",
       "file": "releases/v0.9.md",
-      "status": "规划中",
+      "status": "受控验证",
       "dependencies": "v0.8",
       "baseline": [
         "B05",
@@ -325,7 +325,7 @@
       "version": "0.10",
       "title": "每人独立的自选与分组",
       "file": "releases/v0.10.md",
-      "status": "规划中",
+      "status": "受控验证",
       "dependencies": "v0.8、v0.9",
       "baseline": [
         "B16",
@@ -394,7 +394,7 @@
       "version": "0.11",
       "title": "旧自选迁移与跨设备同步",
       "file": "releases/v0.11.md",
-      "status": "规划中",
+      "status": "功能预览",
       "dependencies": "v0.10",
       "baseline": [
         "B16",
@@ -463,7 +463,7 @@
       "version": "0.12",
       "title": "行情质量与沪深港授权接入",
       "file": "releases/v0.12.md",
-      "status": "规划中",
+      "status": "待授权联调",
       "dependencies": "v0.9、v0.11",
       "baseline": [
         "B03",
@@ -534,7 +534,7 @@
       "version": "0.13",
       "title": "移动大图、多周期与历史翻页",
       "file": "releases/v0.13.md",
-      "status": "规划中",
+      "status": "功能预览",
       "dependencies": "v0.12",
       "baseline": [
         "B07",
@@ -604,7 +604,7 @@
       "version": "0.14",
       "title": "个人画线、指标与模板",
       "file": "releases/v0.14.md",
-      "status": "规划中",
+      "status": "功能预览",
       "dependencies": "v0.10、v0.13",
       "baseline": [
         "B08",
@@ -673,7 +673,7 @@
       "version": "0.15",
       "title": "结构事件档案与可复核解读",
       "file": "releases/v0.15.md",
-      "status": "规划中",
+      "status": "功能预览",
       "dependencies": "v0.12、v0.13",
       "baseline": [
         "B10",
@@ -742,7 +742,7 @@
       "version": "0.16",
       "title": "跨自选信号筛选器",
       "file": "releases/v0.16.md",
-      "status": "规划中",
+      "status": "功能预览",
       "dependencies": "v0.10、v0.12、v0.15",
       "baseline": [
         "B12"
@@ -810,7 +810,7 @@
       "version": "0.17",
       "title": "后台提醒与私人收件箱",
       "file": "releases/v0.17.md",
-      "status": "规划中",
+      "status": "功能预览",
       "dependencies": "v0.9、v0.12、v0.15",
       "baseline": [
         "B13"
@@ -878,7 +878,7 @@
       "version": "0.18",
       "title": "盲盘回放与个人复盘笔记",
       "file": "releases/v0.18.md",
-      "status": "规划中",
+      "status": "功能预览",
       "dependencies": "v0.14、v0.15",
       "baseline": [
         "B14",
@@ -947,7 +947,7 @@
       "version": "1.0",
       "title": "正式版交付、隐私与恢复演练",
       "file": "releases/v1.0.md",
-      "status": "规划中",
+      "status": "未发布",
       "dependencies": "v0.8 至 v0.18 全部发布条件",
       "baseline": [
         "B17",
