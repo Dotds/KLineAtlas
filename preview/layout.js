@@ -117,6 +117,7 @@ const AtlasLayout = (() => {
   window.addEventListener("atlas-lock", () => {
     tools(false);
     extra.replaceChildren();
+    resetInspect();
     $("asset").hidden = true;
     $("analysisFor").textContent = "";
     sync();
@@ -142,6 +143,119 @@ const AtlasLayout = (() => {
     }
     $("info").replaceChildren(line(date, status, volume), line(o, h, l, c));
   }
+  // Keep the capture target mounted when a market update redraws the SVG.
+  function preparePanes(root) {
+    const enabled = can("bars");
+    if (root.children.length !== S.panes.length)
+      root.replaceChildren(...S.panes.map(() => document.createElement("div")));
+    for (const [i, pane] of S.panes.entries()) {
+      const el = root.children[i];
+      if (!enabled || !pane.rows.length || (i === 0 && S.offset != null && pane.rows[0].t > S.offset)) {
+        pane.drag = pane.display = null;
+        el.onpointerdown = el.onpointermove = el.onpointerup = null;
+      }
+      el.onlostpointercapture = el.onpointercancel = () => { pane.drag = null; };
+    }
+  }
+  function beginDrag(pane, e) {
+    pane.drag = { id:e.pointerId, x:e.clientX, start:e.timeStamp, mode:null };
+    pane.swipe = false;
+  }
+  function tracing(pane, e) {
+    const drag = pane.drag;
+    if (!drag || drag.id !== e.pointerId) return false;
+    if (!drag.mode) {
+      if (e.timeStamp - drag.start >= 300) drag.mode = "trace";
+      else if (Math.abs(e.clientX - drag.x) > 8) drag.mode = "pan";
+    }
+    return drag.mode === "trace";
+  }
+  function endDrag(pane, e) {
+    const drag = pane.drag;
+    if (!drag || drag.id !== e.pointerId) return null;
+    pane.swipe = !tracing(pane, e);
+    pane.drag = null;
+    return e.clientX - drag.x;
+  }
+  // Use the chart's loaded candles only. A selected bar is never a live quote.
+  const inspectBar = $("inspectBar"), previous = $("prevBar"), next = $("nextBar");
+  let jumpVersion = 0;
+  function cancelJump() { jumpVersion++; }
+  function pendingJump() {
+    const version = jumpVersion, cursor = S.cursor, offset = S.offset;
+    return () => version !== jumpVersion || S.cursor !== cursor || S.offset !== offset;
+  }
+  function panTo(t) {
+    cancelJump();
+    S.cursor = S.cursorEnd = null;
+    S.offset = t ?? null;
+  }
+  function resetInspect() {
+    inspectBar.hidden = true;
+    for (const id of ["inspectLabel","inspectPrice","inspectChange"]) $(id).textContent = "";
+    previous.disabled = next.disabled = true;
+  }
+  function selection() {
+    if (S.locked || S.blind || !S.current || !can("bars")) return;
+    const pane = first(), view = pane?.display;
+    if (!view?.rows.length || !pane.rows.length) return;
+    const rows = pane.rows;
+    const at = S.cursor ?? view.rows.at(-1).t;
+    const index = util.locate(view.rows, at) < 0 ? -1 : util.locate(rows, at);
+    const start = util.locate(rows, view.rows[view.plot.start].t);
+    const end = util.locate(rows, view.rows.at(-1).t);
+    if (start < 0 || end < start) return;
+    return {rows, index, start, end};
+  }
+  function inspect() {
+    if (S.cursor == null && S.offset == null) {
+      if (!inspectBar.hidden) resetInspect();
+      return;
+    }
+    const sel = selection();
+    if (!sel) return resetInspect();
+    const {rows, index, start} = sel;
+    const bar = rows[index];
+    if (inspectBar.hidden) detail(false);
+    inspectBar.hidden = false;
+    previous.disabled = !bar || index <= (S.line ? start : 0);
+    next.disabled = !bar || index >= rows.length - 1;
+    const change = $("inspectChange");
+    $("inspectLabel").textContent = bar
+      ? "选中柱 · " + (bar.closed ? "已收盘" : "未收盘")
+      : "所选时段无数据";
+    $("inspectPrice").textContent = bar ? fmt(bar.c) : "—";
+    const pct = bar?.o > 0 ? 100 * (bar.c - bar.o) / bar.o : NaN;
+    change.className = pct > 0 ? "up" : pct < 0 ? "down" : "flat";
+    change.textContent = Number.isFinite(pct)
+      ? (pct > 0 ? "+" : pct < 0 ? "−" : "") +
+        (pct !== 0 && Math.abs(pct) < 0.005 ? "<0.01" : Math.abs(pct).toFixed(2)) + "%"
+      : "";
+  }
+  function step(delta) {
+    if (dialog.open || S.pen || document.hidden) return;
+    const view = selection();
+    if (!view || view.index < 0) return;
+    const {rows, index, start, end} = view;
+    const target = index + delta, bar = rows[target];
+    if (!bar || (S.line && target < start)) return;
+    cancelJump();
+    // Shift the chart only at its edges. Do not resume live mode implicitly.
+    if (target < start || target > end) {
+      const edge = target < start ? target + chartSize() - 1 : target;
+      S.offset = rows[Math.min(edge, rows.length - 1)].t;
+      S.cursor = bar.t;
+      S.cursorEnd = bar.end;
+      render();
+    } else {
+      locate(bar.t, bar.end);
+    }
+  }
+  previous.onclick = () => step(-1);
+  next.onclick = () => step(1);
+  $("resumeBars").onclick = () => {
+    if (!S.locked && !S.blind && !inspectBar.hidden) latest();
+  };
   function reveal() {
     const tab = frames.querySelector(".on");
     if (!tab) return;
@@ -183,5 +297,8 @@ const AtlasLayout = (() => {
   })) icon($(id), key);
   icon(document.querySelector("#reading h2"), "解读");
   sync();
-  return { decorate, barInfo };
+  return {
+    decorate, barInfo, inspect, resetInspect, step, panTo, pendingJump, cancelJump,
+    preparePanes, beginDrag, tracing, endDrag,
+  };
 })();

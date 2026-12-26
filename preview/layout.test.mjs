@@ -39,14 +39,29 @@ function setup(width = 1366) {
     addEventListener:(k,f)=>{ events[k]=f; }, querySelector:$,
     createElement:()=>element(), createElementNS:()=>element(),
   };
+  const chart = {
+    can: () => !S.denied,
+    first: () => S.panes[0],
+    chartSize: () => 4, fmt: String,
+    util: {locate: (rows,t) => rows.findIndex(r => r.t <= t && r.end > t)},
+    render() {
+      const pane = S.panes[0];
+      const rows = pane.rows.filter(r => S.offset == null || r.t <= S.offset);
+      pane.display = {rows, plot:{start:Math.max(0,rows.length-4)}};
+      layout.inspect();
+    },
+    locate(t,end) { S.cursor=t; S.cursorEnd=end; layout.inspect(); },
+    latest() { layout.cancelJump(); S.cursor=S.cursorEnd=S.offset=null; chart.render(); },
+  };
+  $("inspectBar").hidden = true;
   const layout = runInNewContext(source+"\nAtlasLayout", {
-    $, S, document, window:document, dialog:{}, main:$("main"), choices:{"15m":"15分"},
+    ...chart, $, S, document, window:document, dialog:{}, main:$("main"), choices:{"15m":"15分"},
     requestAnimationFrame:f=>f(),
     matchMedia:q=>({matches:width>=parseInt(q.match(/\d+/)[0]),addEventListener(){}}),
     MutationObserver:class {observe(){}},
     ResizeObserver:class {constructor(f){this.f=f;} observe(e){observers.set(e,this.f);}},
   });
-  return { $, S, layout, element, events, resize:()=>observers.get($("toolRow"))() };
+  return { $, S, layout, element, events, chart, resize:()=>observers.get($("toolRow"))() };
 }
 
 test("compact charts retain all original tool buttons and clear obsolete actions", () => {
@@ -100,4 +115,111 @@ test("tablet panes are exclusive and search never intercepts typing, replay or a
   assert.ok($("filter").focused);
   assert.equal($("showRead").attrs["aria-expanded"],"false");
   assert.equal($("showWatch").attrs["aria-expanded"],"true");
+});
+
+function inspection() {
+  const ctx = setup(360);
+  ctx.S.panes = [{rows:Array.from({length:9}, (_,i) =>
+    ({t:10+i*10, end:20+i*10, o:100, c:96+i, closed:i<8}))}];
+  ctx.chart.render();
+  return ctx;
+}
+
+test("history steps across both viewport edges and stays in inspection until resume", () => {
+  const { $, S, chart, layout } = inspection();
+  chart.locate(60,70);
+  assert.equal($("inspectPrice").textContent,"101");
+  assert.equal($("inspectChange").textContent,"+1.00%");
+  $("prevBar").onclick();
+  assert.deepEqual([S.cursor,S.cursorEnd,S.offset],[50,60,80]);
+  for (let i=0;i<6;i++) layout.step(-1);
+  assert.equal(S.cursor,10);
+  assert.ok($("prevBar").disabled);
+  assert.equal($("inspectChange").textContent,"−4.00%");
+  for (let i=0;i<9;i++) $("nextBar").onclick();
+  assert.equal(S.cursor,90);
+  assert.ok($("nextBar").disabled);
+  assert.match($("inspectLabel").textContent,/未收盘/);
+  assert.equal($("inspectBar").hidden,false);
+  $("resumeBars").onclick();
+  assert.equal(S.cursor,null);
+  assert.equal(S.offset,null);
+  assert.equal($("inspectBar").hidden,true);
+});
+
+test("panning clears a stale linked cursor and late history cannot pull the chart back", () => {
+  const { $, S, chart, layout } = inspection();
+  chart.locate(85,90);
+  const cancelled = layout.pendingJump();
+  layout.panTo(50);
+  chart.render();
+  assert.ok(cancelled());
+  assert.equal(S.cursor,null);
+  assert.equal(S.cursorEnd,null);
+  assert.equal($("inspectPrice").textContent,"100");
+  $("nextBar").onclick();
+  assert.equal(S.cursor,60);
+  const pending = layout.pendingJump();
+  $("resumeBars").onclick();
+  assert.ok(pending());
+  const whileLive = layout.pendingJump();
+  chart.latest();
+  assert.ok(whileLive());
+});
+
+test("missing candles, replay, lock and revoked history cannot use stale inspection prices", () => {
+  const { $, S, chart, layout, events } = inspection();
+  chart.locate(100,110);
+  assert.equal($("inspectPrice").textContent,"—");
+  assert.ok($("prevBar").disabled && $("nextBar").disabled);
+  for (const flag of ["blind","locked","denied"]) {
+    chart.locate(60,70);
+    S[flag] = true;
+    layout.inspect();
+    layout.step(1);
+    assert.equal(S.cursor,60);
+    assert.ok($("inspectBar").hidden);
+    assert.equal($("inspectPrice").textContent,"");
+    S[flag] = false;
+  }
+  chart.locate(70,80);
+  events["atlas-lock"]();
+  assert.equal($("inspectPrice").textContent,"");
+});
+
+test("time line does not step before today's visible session or past its last minute", () => {
+  const { $, S, chart, layout } = inspection();
+  S.line = true;
+  chart.locate(60,70);
+  assert.ok($("prevBar").disabled);
+  layout.step(-1);
+  assert.equal(S.cursor,60);
+  chart.locate(90,100);
+  layout.step(1);
+  assert.equal(S.cursor,90);
+  assert.ok($("nextBar").disabled);
+});
+
+test("market redraw preserves drag target, long press traces and cancellation drops input", () => {
+  const { $, S, layout } = inspection();
+  const pane = S.panes[0], root = $("plots");
+  const event = (x,t) => ({clientX:x,timeStamp:t,pointerId:1});
+  layout.preparePanes(root);
+  const target = root.children[0];
+  layout.beginDrag(pane,event(10,0));
+  assert.equal(layout.tracing(pane,event(30,50)),false);
+  layout.preparePanes(root);
+  assert.equal(root.children[0],target);
+  assert.equal(layout.endDrag(pane,event(100,1050)),90);
+  assert.ok(pane.swipe);
+  layout.beginDrag(pane,event(10,1100));
+  assert.ok(layout.tracing(pane,event(40,1500)));
+  layout.endDrag(pane,event(100,1650));
+  assert.equal(pane.swipe,false);
+  layout.beginDrag(pane,event(20,2000));
+  target.onpointercancel();
+  assert.equal(layout.endDrag(pane,event(90,2110)),null);
+  S.denied = true;
+  layout.preparePanes(root);
+  assert.equal(pane.display,null);
 });

@@ -212,3 +212,30 @@ aside,section {border:1px solid var(--line);border-radius:12px}
   #toolRow {grid-area:9/1/10/5}
   #plots,#info,#origin,#frames,#toolRow {min-width:0}
 }
+
+/* Replace the current quote while the chart is inspecting another candle. */
+#active:has(#inspectBar:not([hidden])) :is(#price,#rangeBox,#origin) {display:none}
+#active:has(#inspectBar:not([hidden])) #star {margin-left:auto}
+#inspectBar {
+  display:flex;align-items:center;gap:6px;min-width:0;flex:none;
+  min-height:60px;padding:4px 8px;margin:2px 0 4px;border-radius:9px;
+  background:#f1f5ff;color:var(--ink);
+}
+.inspectQuote {flex:1;min-width:0;line-height:1.35}
+#inspectLabel {color:var(--blue);font-size:12px;font-weight:600}
+.inspectQuote>div {display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+#inspectPrice {font-size:20px;letter-spacing:-.3px;overflow-wrap:anywhere}
+#inspectChange {font-weight:600;font-size:13px}
+#inspectBar button {background:white;border:1px solid #dbe5fb;color:var(--blue)}
+#inspectBar button:hover:not(:disabled) {background:#e3edff}
+#inspectBar :is(#prevBar,#nextBar) {font:500 25px/1 Arial;width:40px;padding:0}
+#inspectBar #resumeBars {background:var(--blue);color:white;border:0;font-size:14px}
+#inspectBar #resumeBars:hover {background:#264abb}
+@media(max-width:760px) {
+  #inspectBar {grid-area:2/1/5/5;margin:2px 0;gap:4px;min-height:58px;padding:3px 5px}
+  #inspectBar button {min-height:42px}
+  #inspectBar #resumeBars {padding-inline:8px}
+  #inspectPrice {font-size:18px}
+  .inspectQuote>div {gap:1px 5px}
+}
+#plots {user-select:none;-webkit-user-select:none}

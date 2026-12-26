@@ -49,6 +49,16 @@ patch(
           <button id="showRead" aria-label="解读栏" aria-controls="reading" title="解读栏"></button>
         </div>"""),
         ('<strong id="symbol"></strong>', '<span id="asset" aria-hidden="true"></span><strong id="symbol"></strong>'),
+        ('<div id="frames" class="row"></div>', """<div id="inspectBar" role="group" aria-label="逐柱查看" hidden>
+            <div class="inspectQuote">
+              <span id="inspectLabel"></span>
+              <div><strong id="inspectPrice"></strong><span id="inspectChange" title="相对本柱开盘价的涨跌幅"></span></div>
+            </div>
+            <button id="prevBar" aria-label="上一根" title="上一根">‹</button>
+            <button id="nextBar" aria-label="下一根" title="下一根">›</button>
+            <button id="resumeBars">回最新</button>
+          </div>
+          <div id="frames" class="row"></div>"""),
         ('<div class="row ribbon" id="ribbon"></div>', """<div id="toolRow">
             <div class="row ribbon" id="ribbon"></div>
             <button id="moreTools" aria-expanded="false" aria-controls="extraTools">更多</button>
@@ -103,6 +113,31 @@ patch(
         ('normal && ["筛选", scanPanel]', 'normal && ["A 股", AShare.open], normal && ["筛选", scanPanel]'),
         ('$("info").textContent = [\n      time(r.t),', 'AtlasLayout.barInfo([\n      time(r.t),'),
         ('].join("  ");\n    if (!derived)', ']);\n    if (!derived)'),
+        ("  S.cursorEnd = t == null ? null : (end ?? null);",
+         "  S.cursorEnd = t == null ? null : (end ?? null);\n  AtlasLayout.inspect();"),
+        ('  root.replaceChildren(...S.panes.map(() => document.createElement("div")));',
+         "  AtlasLayout.preparePanes(root);"),
+        ("      pane.down = e.clientX;\n      pane.when = Date.now();",
+         "      AtlasLayout.beginDrag(pane, e);"),
+        ("      if (e.buttons && !S.pen && Date.now() - pane.when > 200) {",
+         "      if (e.buttons && !S.pen && AtlasLayout.tracing(pane, e)) {"),
+        ("          dx = e.clientX - pane.down;",
+         "          dx = AtlasLayout.endDrag(pane, e);\n        if (dx == null) return;"),
+        ("          Date.now() - pane.when < 900 &&", "          pane.swipe &&"),
+        ("j - Math.round(dx / 5)", "j - Math.round(dx * (plot.end - plot.start + 1) / (plot.right - plot.left))"),
+        ("          S.offset = pane.rows[next]?.t;",
+         "          AtlasLayout.panTo(pane.rows[next]?.t);"),
+        ("  if (!S.offset) S.offset = p.rows.at(-1).t;\n  await load(p, true);\n  if (first() !== p) return;",
+         """  const jumpCancelled = AtlasLayout.pendingJump();
+  await load(p, true);
+  if (first() !== p || jumpCancelled()) return;"""),
+        ('    S.offset =\n      p.rows[', '    AtlasLayout.panTo(\n      p.rows['),
+        ('].t;\n  }\n  render();\n}\nfunction overlay', '].t);\n  }\n  render();\n}\nfunction overlay'),
+        ('  if (e.key === "Escape") return latest();',
+         """  if (e.key === "Escape") return latest();
+  if (!S.blind) return AtlasLayout.step(e.key === "ArrowLeft" ? -1 : 1);"""),
+        ("function latest() {", "function latest() {\n  AtlasLayout.cancelJump();"),
+        ('  $("plots").replaceChildren();', '  AtlasLayout.resetInspect();\n  $("plots").replaceChildren();'),
         ("function controls() {", "function controls() {\n  if (AShare.active()) return AShare.controls();"),
         ("async function update() {", "async function update() {\n  if (AShare.active()) return;"),
         ("async function load(p, earlier = false) {", "async function load(p, earlier = false) {\n  if (AShare.active()) return;"),
