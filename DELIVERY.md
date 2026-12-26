@@ -1,5 +1,13 @@
 # 烛图交付记录
 
+## 个人工作台 0.10.0-alpha.17 · 自选榜单隔离推送和快照
+
+[实现与测试](https://github.com/Dotds/KLineAtlas/commit/9f71158a9282c50dc2fc497303a857ae6db51705) · [验收条件](preview/ROADMAP.md) · [静态包](preview/KLineAtlas-Desk.zip) · [本机包](preview/KLineAtlas-CN.zip) · [校验清单](preview/SHA256SUMS)
+
+- 2026-12-26 修复组内未订阅合约的推送可以改变涨跌统计并延后重连的问题。分开校验币安永续 24 小时推送和快照，拒绝异常合约类型。同刻快照不相互覆盖，避免榜单与顶部数据不一致。未改主图成交、提醒、账户服务或交易逻辑。
+- [5 项新增测试](preview/local.test.mjs)在旧版均失败。修复后根目录和个人版 105 项 Node、6 项 Python 测试通过，静态包解包复测 63 项通过。使用隔离事件验证，未现场验证交易所连接与正式登录。
+- 两包通过 `python3 preview/pack.py --check` 和 preview 目录下的 `sha256sum -c SHA256SUMS`。静态包 26 个文件中仅 market.js 变化。回退可使用 [alpha.16](https://github.com/Dotds/KLineAtlas/tree/8b7e8787721a017e3cda5d8f56b7b4abca7511e1/preview)。
+
 ## 个人工作台 0.10.0-alpha.16 · 大分组自选搜索优先推送
 
 [实现与回归测试](https://github.com/Dotds/KLineAtlas/commit/4675baf51a3327cabd2eec1c24b2aac48e55c8c3) · [验收条件](preview/ROADMAP.md) · [静态包](preview/KLineAtlas-Desk.zip) · [本机包](preview/KLineAtlas-CN.zip) · [校验清单](preview/SHA256SUMS)
