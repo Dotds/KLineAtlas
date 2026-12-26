@@ -81,13 +81,18 @@ globalThis.AtlasReview = (() => {
   }
   function collect(
     source,
-    { tick, continuous = true, cutoff = Infinity, quality = "ok" },
+    { tick, continuous = true, cutoff = Infinity, closedBy = Infinity, quality = "ok" },
   ) {
     if (quality !== "ok") throw Error("行情尚未核对，暂不统计");
+    if (closedBy !== Infinity && !Number.isSafeInteger(closedBy))
+      throw Error("复盘截止时刻无效");
     const rows = [];
     let unfinished = false;
     for (const r of source) {
       if (r.t > cutoff) break;
+      // cutoff limits candle starts. A linked pane may close partway
+      // through that candle, before its final OHLC and volume are known.
+      if (Number.isSafeInteger(r.end) && r.end > closedBy) break;
       if (!r.closed) {
         unfinished = true;
         continue;

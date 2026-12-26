@@ -51,10 +51,10 @@ const SignalReview = (() => {
     cleanup();
     return panel(title, '<div id="reviewScreen">' + html + "</div>", actions);
   }
-  async function capture(item, frame, source, quality, cutoff, epoch, ticket) {
+  async function capture(item, frame, source, quality, limits, epoch, ticket) {
     const result = rule.collect(source, {
       quality,
-      cutoff,
+      ...limits,
       tick: item.step,
       continuous: ["binance", "csv"].includes(item.provider),
     });
@@ -75,12 +75,15 @@ const SignalReview = (() => {
     if (!allowed() || !S.current || !pane || !can("bars") || !can("derive"))
       throw Error("当前无法读取复盘数据");
     const cutoff = Math.min(S.cursor ?? Infinity, S.offset ?? Infinity);
+    const end = S.cursor == null ? null : S.cursorEnd;
+    if (end != null && (!Number.isSafeInteger(end) || end <= S.cursor))
+      throw Error("联动收盘时刻无效，请重新选择 K 线");
     const ctx = await capture(
       S.current,
       pane.frame,
       pane.rows,
       pane.status,
-      cutoff,
+      { cutoff, closedBy: end == null ? Infinity : Math.min(end, Date.now()) },
       S.epoch,
       ++modalID,
     );
@@ -414,7 +417,7 @@ const SignalReview = (() => {
       frame,
       data.bars,
       data.quality,
-      Infinity,
+      {},
       epoch,
       ticket,
     );

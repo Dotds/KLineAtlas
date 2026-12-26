@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import "./engine.js";
@@ -141,4 +143,78 @@ test("the real engine confirms after warmup, no lookahead from future or unfinis
   assert.equal(R.collect(preview, { tick: 0.01 }).records[0].steps.length, 2);
   assert.throws(() => R.collect([...preview, rows[175]], { tick: 0.01 }));
   assert.equal(R.collect(rows.slice(0, 140), { tick: 0.01 }).records.length, 0);
+});
+
+test("linked close excludes a later failure from review evidence and the version", async () => {
+  const rows = signalBars(), item = { id: "test", provider: "binance", step: 0.01 };
+  const selected = rows[176];
+  const inspect = () => R.collect(rows, {
+    tick: item.step, cutoff: selected.t + 15, closedBy: selected.t + 30,
+  });
+  const early = inspect();
+  assert.equal(early.rows.at(-1).end, selected.t);
+  assert.equal(early.records[0].state, "pending");
+  assert.equal(early.records[0].steps.length, 4);
+  const hash = await R.version(early.rows, item, "1h");
+  const exact = R.collect(rows, {tick:item.step, cutoff:selected.t + 45, closedBy:selected.end});
+  assert.equal(exact.records.find(e => e.i === 171 && e.kind === "up").failure, 5);
+  rows[176] = candle(176, 110);
+  assert.deepEqual(inspect(), early);
+  assert.equal(await R.version(inspect().rows, item, "1h"), hash);
+});
+
+test("the close ceiling never overrides an earlier visible right edge or an open candle", () => {
+  const rows = [candle(0),candle(1),candle(2)];
+  const collect = (cutoff,closedBy) => R.collect(rows, {tick:1,cutoff,closedBy}).rows;
+  assert.equal(collect(rows[0].t, rows[2].end).length, 1);
+  assert.equal(collect(rows[2].t, rows[0].t+15).length, 0);
+  rows[2].closed = false;
+  assert.equal(collect(rows[2].t, rows[2].end).length, 2);
+  assert.throws(() => collect(rows[1].t, NaN));
+  assert.throws(() => collect(rows[1].t, "1120"));
+});
+
+// Drive the UI through opening the panel, stopping before list rendering.
+function linkedReview() {
+  const S = { current:{id:"test",provider:"binance",step:1}, epoch:3 };
+  const pane = {frame:"1h",rows:[candle(0),candle(1),candle(2)],status:"ok"};
+  const source = readFileSync(new URL("./service/atlas_service/static/review-ui.js",import.meta.url),"utf8");
+  const stop = new Error("snapshot captured");
+  let snapshot, now = 1180;
+  const review = runInNewContext(source + "\nSignalReview", {
+    S, first:()=>pane, can:()=>true, modalID:0, Date:{now:()=>now},
+    dialog:{addEventListener(){}}, window:{addEventListener(){}},
+    AtlasReview:{...R,version:async rows=>{snapshot=rows; throw stop;}},
+  });
+  async function open() {
+    snapshot = null;
+    try { await review.open(); } catch (e) { if (e !== stop) throw e; }
+    return snapshot.map(r=>r.end);
+  }
+  return { S, open, setNow:t=>{now=t;} };
+}
+
+test("review UI honors the linked pane end, clock, offset and return to live", async () => {
+  const {S,open,setNow} = linkedReview();
+  S.cursor = 1075; S.cursorEnd = 1090;
+  assert.deepEqual(await open(),[1060]);
+  S.cursor = 1105; S.cursorEnd = 1120;
+  assert.deepEqual(await open(),[1060,1120]);
+  setNow(1119);
+  assert.deepEqual(await open(),[1060]);
+  setNow(1180);
+  S.offset = 1000;
+  assert.deepEqual(await open(),[1060]);
+  S.cursor = S.offset = null;
+  assert.deepEqual(await open(),[1060,1120,1180]);
+});
+
+test("review UI fails closed for an empty prefix, malformed linked time or replay", async () => {
+  const {S,open} = linkedReview();
+  S.cursor = 1000; S.cursorEnd = 1015;
+  await assert.rejects(open(),/没有已收盘/);
+  S.cursor = 1075; S.cursorEnd = 1075;
+  await assert.rejects(open(),/时刻/);
+  S.cursorEnd = 1090; S.blind = true;
+  await assert.rejects(open(),/无法读取/);
 });
