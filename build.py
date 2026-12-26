@@ -2,7 +2,7 @@
 import hashlib
 import io
 import sys
-from zipfile import ZipFile, ZipInfo
+from zipfile import BadZipFile, ZipFile, ZipInfo
 from server import STATIC, ROOT
 
 
@@ -31,11 +31,49 @@ def outputs():
     return artifacts
 
 
+def check_outputs(expected, root=ROOT):
+    """Report every stale output in one pass, including changed ZIP members."""
+    stale = []
+    for name, data in expected.items():
+        path = root / name
+        if not path.is_file():
+            stale.append(name + " (missing)")
+            continue
+        actual = path.read_bytes()
+        if actual == data:
+            continue
+        details = ""
+        if name == "KLineAtlas-web.zip":
+            details = archive_diff(data, actual)
+        stale.append(name + details)
+    if stale:
+        raise SystemExit("Please rebuild with python3 build.py: " + "; ".join(stale))
+
+
+def archive_diff(expected, actual):
+    """Diagnose a mismatch without extracting files to disk."""
+    try:
+        with ZipFile(io.BytesIO(expected)) as clean, ZipFile(io.BytesIO(actual)) as saved:
+            if clean.namelist() != saved.namelist():
+                return " (file list or order differs)"
+            changed = []
+            for item in clean.infolist():
+                old = saved.getinfo(item.filename)
+                if (old.compress_type != item.compress_type or
+                        old.file_size != item.file_size or
+                        saved.read(old) != clean.read(item)):
+                    changed.append(item.filename)
+            return " (" + (", ".join(changed) or "archive metadata differs") + ")"
+    except (BadZipFile, RuntimeError, ValueError, EOFError):
+        return " (unreadable archive)"
+
+
 if __name__ == "__main__":
-    for key, value in outputs().items():
-        if "--check" in sys.argv:
-            if (ROOT/key).read_bytes() != value:
-                raise SystemExit("Please rebuild "+key)
-        else:
+    artifacts = outputs()
+    checking = "--check" in sys.argv
+    if checking:
+        check_outputs(artifacts)
+    for key, value in artifacts.items():
+        if not checking:
             (ROOT/key).write_bytes(value)
         print(key, len(value))
