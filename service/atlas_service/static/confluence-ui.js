@@ -86,8 +86,8 @@ const ConfluenceUI = (() => {
     let part;
     // Keep a failed recheck pending until this window is verified by the
     // source. Otherwise the next automatic retry can revive the old chart.
-    if (slot.recheck) cache.set(frame, { end, pending: true });
-    const requireSource = slot.recheck || (sameWindow && prior.pending);
+    const pending = sameWindow && prior.pending;
+    const requireSource = slot.recheck || pending;
     if (!requireSource && pane?.status === "ok" && pane.rows.length >= C.warmup) {
       if (slot.continuous || !slot.history) {
         try {
@@ -100,13 +100,20 @@ const ConfluenceUI = (() => {
     if (!part) {
       const args = { instrument_id: slot.id, frame };
       if (slot.continuous || slot.history) args.before = end;
+      // The trial keeps raw history for 90s. Revalidate it normally (a
+      // just-closed candle can still be provisional), but bypass it after
+      // 60s if this exact window is still incomplete. Success replaces this
+      // marker below. No background timer or extra request for other frames.
+      const refreshSource = slot.recheck || (pending && Date.now() >= prior.retryAt);
+      if (slot.continuous && (!pending || refreshSource))
+        cache.set(frame, { end, pending: true, retryAt: Date.now() + 60000 });
       let data;
       try {
         data = await api(
           "bars?" + query(args),
           undefined,
           "GET",
-          slot.recheck ? { "Cache-Control": "no-cache" } : {},
+          refreshSource ? { "Cache-Control": "no-cache" } : {},
         );
       } catch (error) {
         if (live(slot) && (error.status === 401 || error.status === 403)) {
@@ -164,8 +171,13 @@ const ConfluenceUI = (() => {
         }));
       }
     }
-    slot.expires =
-      Date.now() + (slot.result ? (slot.continuous ? 180000 : 60000) : 15000);
+    const now = Date.now();
+    slot.expires = slot.result
+      ? now + (slot.continuous ? 180000 : 60000)
+      : Math.min(
+          now + 15000,
+          ...slot.parts.map(({ frame }) => cache.get(frame)?.retryAt ?? Infinity),
+        );
     display(slot);
   }
   function windowKey(history, continuous, cutoff) {

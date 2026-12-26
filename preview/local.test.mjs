@@ -467,87 +467,139 @@ test("an older REST reply cannot refresh a stale push or override a newer one", 
 });
 
 // Exercise the actual panel actions and trial cache without a browser or network.
+function confluencePanel(t, history, end) {
+  const C = AtlasConfluence, span = C.spans["15m"];
+  let now = end + (history ? 4 * span : 10000), missing = "4h", close = 100;
+  const calls = [];
+  const rows = (frame, until, price) => {
+    const width = C.spans[frame];
+    return Array.from({ length: 150 }, (_, i) => {
+      const start = until - (150 - i) * width;
+      return [start, price, price, price, price, 10, start + width - 1];
+    });
+  };
+  t.mock.method(Date, "now", () => now);
+  t.mock.method(globalThis, "fetch", async url => {
+    const q = new URL(url).searchParams, f = q.get("interval");
+    const until = Number(q.get("endTime")) + 1;
+    calls.push([f, until]);
+    const data = rows(f, until, close);
+    if (f === missing) data.pop();
+    return Response.json(data);
+  });
+  const pane = {
+    frame: "15m", status: "ok",
+    rows: AtlasFeed.history(rows("15m", end, 98), "15m", now)
+      .map(r => ({ ...r, end: r.t + span })),
+  };
+  const S = { current: { id: "BTCUSDT", code: "BTCUSDT", provider: "binance", step: 0.1 },
+    epoch: 1, version: 1, panes: [pane], cursor: history ? end - span : null };
+  const el = { append() {}, replaceChildren() {}, addEventListener() {} };
+  const dialog = { ...el, open: false };
+  let html, recheck;
+  const ui = runInNewContext(readFileSync(new URL(
+    "../service/atlas_service/static/confluence-ui.js", import.meta.url
+  ), "utf8") + "\nConfluenceUI", {
+    AtlasConfluence: C, S, Date, dialog, window: el, DOMException,
+    document: { ...el, createElement: () => ({}) },
+    $: id => ["cfLayer", "cfChart"].includes(id) ? null : el,
+    first: () => pane, can: () => true, esc: String, axisTime: String,
+    setTimeout() {}, clearTimeout() {}, closePanel() {},
+    query: args => new URLSearchParams(args).toString(),
+    api: (path, body, method = "GET", headers) =>
+      Trial.handle(method, "/api/v1/" + path, body, headers),
+    panel(title, content, actions) {
+      dialog.open = true;
+      html = content;
+      recheck = actions.find(a => a?.[0] === "重新核对")?.[1];
+    },
+  });
+  const follow = () => ui.follow(pane.rows, pane.rows.length - 1);
+  return {
+    S, pane, calls, follow, ui, span,
+    get html() { return html; },
+    recheck: () => recheck(),
+    advance(ms) { now += ms; },
+    update(frame, price) { missing = frame; close = price; },
+    async repaint(ms) { now += ms; follow(); await ui.open(); },
+  };
+}
+
+test("a new 15m close does not restart the failed 4h window's cooldown", async t => {
+  const end = 1730160000000 + 3 * 86400000;
+  const ctx = confluencePanel(t, false, end);
+  ctx.advance(ctx.span - 40000); // Start 30 seconds before the next close.
+  await ctx.repaint(0);
+  ctx.update(null, 107);
+  await ctx.repaint(30000);
+  assert.deepEqual(ctx.calls, [["1h", end], ["4h", end], ["15m", end + ctx.span]]);
+  assert.match(ctx.html, /共振标注已暂停/);
+  await ctx.repaint(30000);
+  assert.deepEqual(ctx.calls.slice(3), [["4h", end]]);
+  assert.match(ctx.html, /<strong>107<\/strong>/);
+});
+
 for (const history of [false, true]) {
-  test(`manual confluence recheck bypasses pane and REST caches (${history ? "cursor" : "live"})`, async t => {
-    const C = AtlasConfluence, end = 1730160000000, span = C.spans["15m"];
-    let now = end + (history ? 4 * span : 10000), missing = "4h", close = 100;
-    const calls = [];
-    const rows = (frame, until, price) => {
-      const width = C.spans[frame];
-      return Array.from({ length: 150 }, (_, i) => {
-        const start = until - (150 - i) * width;
-        return [start, price, price, price, price, 10, start + width - 1];
-      });
-    };
-    t.mock.method(Date, "now", () => now);
-    t.mock.method(globalThis, "fetch", async url => {
-      const q = new URL(url).searchParams, f = q.get("interval");
-      const until = Number(q.get("endTime")) + 1;
-      calls.push([f, until]);
-      const data = rows(f, until, close);
-      if (f === missing) data.pop();
-      return Response.json(data);
-    });
-    const pane = {
-      frame: "15m", status: "ok",
-      rows: AtlasFeed.history(rows("15m", end, 98), "15m", now)
-        .map(r => ({ ...r, end: r.t + span })),
-    };
-    const S = { current: { id: "BTCUSDT", code: "BTCUSDT", provider: "binance", step: 0.1 },
-      epoch: 1, version: 1, panes: [pane], cursor: history ? end - span : null };
-    const el = { append() {}, replaceChildren() {}, addEventListener() {} };
-    const dialog = { ...el, open: false };
-    let html, recheck;
-    const ui = runInNewContext(readFileSync(new URL(
-      "../service/atlas_service/static/confluence-ui.js", import.meta.url
-    ), "utf8") + "\nConfluenceUI", {
-      AtlasConfluence: C, S, Date, dialog, window: el, DOMException,
-      document: { ...el, createElement: () => ({}) },
-      $: id => ["cfLayer", "cfChart"].includes(id) ? null : el,
-      first: () => pane, can: () => true, esc: String, axisTime: String,
-      setTimeout() {}, clearTimeout() {}, closePanel() {},
-      query: args => new URLSearchParams(args).toString(),
-      api: (path, body, method = "GET", headers) =>
-        Trial.handle(method, "/api/v1/" + path, body, headers),
-      panel(title, content, actions) {
-        dialog.open = true;
-        html = content;
-        recheck = actions.find(a => a?.[0] === "重新核对")?.[1];
-      },
-    });
-    const follow = () => ui.follow(pane.rows, pane.rows.length - 1);
+  const mode = history ? "cursor" : "live";
+  test(`automatic confluence repair only retries the failed window (${mode})`, async t => {
+    const end = 1730160000000 + (history ? 2 : 1) * 86400000;
+    const ctx = confluencePanel(t, history, end);
+    await ctx.repaint(0);
+    assert.match(ctx.html, /共振标注已暂停/);
+    assert.deepEqual(ctx.calls, [["1h", end], ["4h", end]]);
+    await ctx.repaint(59999);
+    assert.equal(ctx.calls.length, 2);
+    await ctx.repaint(1);
+    assert.deepEqual(ctx.calls.slice(2), [["4h", end]]);
+    assert.match(ctx.html, /共振标注已暂停/);
+    ctx.update(null, 104);
+    await ctx.repaint(59999);
+    assert.equal(ctx.calls.length, 3);
+    await ctx.repaint(1);
+    assert.deepEqual(ctx.calls.slice(3), [["4h", end]]);
+    assert.match(ctx.html, /<strong>98<\/strong>/);
+    await ctx.repaint(15001);
+    assert.equal(ctx.calls.length, 4);
+  });
+
+  test(`manual confluence recheck bypasses pane and REST caches (${mode})`, async t => {
+    const C = AtlasConfluence, end = 1730160000000;
+    const ctx = confluencePanel(t, history, end);
+    const { calls, S, pane, span, follow, ui, recheck } = ctx;
     follow();
     await ui.open();
-    assert.match(html, /共振标注已暂停/);
+    assert.match(ctx.html, /共振标注已暂停/);
     assert.deepEqual(calls.map(c => c[0]), ["1h", "4h"]);
-    missing = false;
+    ctx.update(null, 100);
     await recheck();
-    assert.match(html, /<strong>100<\/strong>/);
+    assert.match(ctx.html, /<strong>100<\/strong>/);
     assert.deepEqual(calls.slice(2), C.frames.map(f => [f, C.boundary(f, end)]));
     assert.equal(pane.rows.at(-1).c, 98);
-    now += span;
-    close = 103;
+    ctx.advance(span);
+    ctx.update(null, 103);
     const pending = recheck();
     follow(); // A chart repaint at a new 15m boundary must not supersede the recheck.
     await pending;
-    assert.match(html, /<strong>103<\/strong>/);
+    assert.match(ctx.html, /<strong>103<\/strong>/);
     const cutoff = history ? end : end + span;
     assert.deepEqual(calls.slice(5), C.frames.map(f => [f, C.boundary(f, cutoff)]));
-    missing = "15m";
+    ctx.update("15m", 103);
     await recheck();
-    assert.match(html, /共振标注已暂停/);
-    assert.doesNotMatch(html, /cf-summary/);
-    // Automatic retry may use the REST cache, but not a pane contradicted by it.
-    now += 15001;
-    follow();
-    await ui.open();
-    assert.match(html, /共振标注已暂停/);
+    assert.match(ctx.html, /共振标注已暂停/);
+    assert.doesNotMatch(ctx.html, /cf-summary/);
+    // Never fall back to the loaded pane contradicted by a failed recheck.
+    await ctx.repaint(15001);
+    assert.match(ctx.html, /共振标注已暂停/);
     assert.equal(calls.length, 11);
-    missing = false;
+    ctx.update(null, 106);
+    await ctx.repaint(44999);
+    assert.deepEqual(calls.slice(11), [["15m", cutoff]]);
+    assert.match(ctx.html, /<strong>106<\/strong>/);
+    assert.equal(pane.rows.at(-1).c, 98);
     const late = recheck();
     S.epoch++;
     await late;
-    assert.doesNotMatch(html, /cf-summary/);
+    assert.doesNotMatch(ctx.html, /cf-summary/);
   });
 }
 
