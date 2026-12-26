@@ -1,5 +1,13 @@
 # 烛图交付记录
 
+## 独立网页版 · 2026-12-26 修复下载包行情校验不同步
+
+[修复与测试](https://github.com/Dotds/KLineAtlas/commit/adb62ac4b4e70f14028dcc62e59aa9b32befb13f) · [独立页面](KLineAtlas.html) · [静态部署包](KLineAtlas-web.zip) · [校验清单](SHA256SUMS) · [构建验收](https://github.com/Dotds/KLineAtlas/actions/runs/51925818492)
+
+- [上一版构建](https://github.com/Dotds/KLineAtlas/actions/runs/51916893016)在复现静态包时失败。根目录两份下载中仍使用旧的 feeds.js 和 perps.js。同步现有源码对缺失成交量、异常价格类型的检查。仅更新独立网页版分发文件，个人工作台仍为 alpha.19，不涉及私有站、账户服务或下单。
+- 运行 `python3 build.py --check` 可一次列出缺失或过期的文件及 ZIP 中内容不同的成员。检查只读。需要重新生成时运行 `python3 build.py`，同时提交根目录 HTML、ZIP 和 SHA256SUMS。使用 `sha256sum -c SHA256SUMS` 核对两份下载。
+- [新增 3 项回归测试](test_standalone.py)，核对两个行情模块在 HTML 与 ZIP 中的字节，覆盖同时过期、清单缺失、额外条目以及损坏的归档。GitHub 验收通过 107 项根目录 Node、20 项 Python、26 项个人版 local 测试。ZIP 含 14 个文件共 143,601 字节，单文件 HTML 为 142,038 字节，均通过原生构建复现与 SHA-256 检查。
+
 ## 个人工作台 0.10.0-alpha.19 · 逐柱查看与历史翻页
 
 [实现与测试](https://github.com/Dotds/KLineAtlas/commit/77ad82192dd2950a5328d8faf068780e311783c4) · [验收条件](preview/ROADMAP.md) · [静态包](preview/KLineAtlas-Desk.zip) · [本机包](preview/KLineAtlas-CN.zip) · [校验清单](preview/SHA256SUMS)
