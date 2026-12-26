@@ -624,7 +624,7 @@ test("personal stream discards invalid candles and accepts the next valid close"
 });
 
 // Drive the personal watchlist through its real list events and socket callbacks.
-function watchMarket(size) {
+function watchMarket(size, snapshots = []) {
   let clock = 1800000000000, tick, requests = 0;
   const links = [], fields = new Map(), handlers = {};
   const ids = Array.from({ length: size }, (_, i) => "T" + String(i).padStart(3, "0") + "USDT");
@@ -662,7 +662,7 @@ function watchMarket(size) {
     setInterval(fn) { tick = fn; return 1; }, clearInterval() { tick = null; },
     visibleStocks: () => items.filter(i => !i.hidden), fmt: String, esc: String,
   });
-  market.install(async () => { requests++; return []; });
+  market.install(async () => { requests++; return snapshots; });
   function filter(matches = ids) {
     for (const b of items) b.hidden = !matches.includes(b.dataset.instrument);
     handlers["atlas-list"]();
@@ -739,4 +739,57 @@ test("a group change drops removed contracts even during reconnect cooldown", ()
   assert.equal(links.length, 2);
   assert.deepEqual(links[1].ids, ["BTCUSDT", ...ids.slice(90)]);
   assert.equal($("count-up").textContent, "0");
+});
+
+test("only active streams update the watchlist or extend the socket heartbeat", () => {
+  const { $, ids, links, advance } = watchMarket(100);
+  const link = links[0];
+  assert.ok(!link.ids.includes(ids[75]));
+  advance(29000);
+  link.sendTick(ids[75], 11);
+  advance(1000);
+  assert.equal($("count-missing").textContent, "100");
+  assert.ok(link.closed);
+  links[1].sendTick(ids[0], 11);
+  advance(1000);
+  assert.equal($("count-up").textContent, "1");
+});
+
+test("a snapshot-shaped socket frame cannot update a subscribed row", () => {
+  const { $, ids, links, advance } = watchMarket(1);
+  links[0].onmessage({data: JSON.stringify({...day, symbol: ids[0]})});
+  advance(1000);
+  assert.equal($("count-missing").textContent, "1");
+  links[0].sendTick(ids[0], 9);
+  advance(1000);
+  assert.equal($("count-down").textContent, "1");
+});
+
+test("snapshot responses reject nested push data and still cover non-streamed symbols", async () => {
+  const symbol = "T075USDT";
+  const forged = { symbol, stream: "t075usdt@miniTicker", data: {...packet.data, s: symbol} };
+  const { $, links } = watchMarket(100, [forged, {...day, symbol, lastPrice: 9}]);
+  assert.ok(!links[0].ids.includes(symbol));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal($("count-down").textContent, "1");
+  assert.equal($("count-up").textContent, "0");
+});
+
+test("equal-time snapshots keep the first reading until a push or newer snapshot arrives", () => {
+  const book = new Map(), wanted = new Set([day.symbol]);
+  const put = row => TrialMarket.accept(book, TrialMarket.decode(row, now), wanted);
+  assert.ok(put(day));
+  assert.equal(put({...day, lastPrice: 9}), false);
+  assert.equal(book.get(day.symbol).percent, 10);
+  assert.ok(put({...packet, data: {...packet.data, c: "9"}}));
+  assert.equal(book.get(day.symbol).percent, -10);
+  assert.equal(put(day), false);
+  assert.ok(put({...day, closeTime: now + 1}));
+});
+
+test("miniTicker contract type does not accept boolean or array coercion", () => {
+  for (const st of [true, [1], "01", 2, null])
+    assert.equal(TrialMarket.decode({...packet, data: {...packet.data, st}}, now), undefined);
+  for (const st of [1, "1"])
+    assert.ok(TrialMarket.decode({...packet, data: {...packet.data, st}}, now));
 });

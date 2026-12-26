@@ -10,14 +10,15 @@ globalThis.TrialMarket = (() => {
       (typeof v === "string" && /^\d+(\.\d+)?$/.test(v))) &&
     Number.isFinite(+v);
   function decode(row, now = Date.now()) {
-    if (!row) return;
+    if (!row || typeof row !== "object") return;
     const d = row.data;
     if (
-      d &&
-      (d.e !== "24hrMiniTicker" ||
+      "data" in row &&
+      (!d ||
+        d.e !== "24hrMiniTicker" ||
         !contract(d.s) ||
         row.stream !== d.s.toLowerCase() + "@miniTicker" ||
-        (d.st != null && +d.st !== 1) ||
+        ("st" in d && d.st !== 1 && d.st !== "1") ||
         now - d.E > 15000)
     )
       return;
@@ -60,7 +61,12 @@ globalThis.TrialMarket = (() => {
   function accept(book, next, wanted) {
     if (!next || !wanted.has(next.id)) return false;
     const prev = book.get(next.id);
-    if (prev && (prev.t > next.t || (prev.t === next.t && prev.push)))
+    // A push can upgrade a snapshot at the same time. Otherwise keep the
+    // first observation so the row, heading and rank always agree.
+    if (
+      prev &&
+      (prev.t > next.t || (prev.t === next.t && (prev.push || !next.push)))
+    )
       return false;
     book.set(next.id, next);
     return true;
@@ -281,10 +287,16 @@ globalThis.TrialMarket = (() => {
           reconnect = Date.now() + 15000;
           closeSocket();
         };
+        const subscribed = new Set(ids);
         link.onmessage = (e) => {
           if (link !== socket || !eligible()) return;
           try {
-            if (accept(book, decode(JSON.parse(e.data)), wanted))
+            const next = decode(JSON.parse(e.data));
+            if (
+              next?.push &&
+              subscribed.has(next.id) &&
+              accept(book, next, wanted)
+            )
               lastPacket = Date.now();
           } catch {
             /* Skip malformed events. */
@@ -303,7 +315,8 @@ globalThis.TrialMarket = (() => {
         const data = await task;
         if (at !== generation || !eligible() || !Array.isArray(data)) return;
         for (const x of data)
-          if (wanted.has(x?.symbol)) accept(book, decode(x), wanted);
+          if (wanted.has(x?.symbol) && !("data" in x) && !("stream" in x))
+            accept(book, decode(x), wanted);
         paint();
       } catch {
         /* Keep fresh values only. */
