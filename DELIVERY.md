@@ -1,5 +1,13 @@
 # 烛图交付记录
 
+## 个人工作台 0.10.0-alpha.21 · 主图共振缺柱后自动重查
+
+[实现与测试](https://github.com/Dotds/KLineAtlas/commit/38ab0b328ee7f8ebf5b17847e816e6753ffbe9e5) · [验收条件](preview/ROADMAP.md) · [静态包](preview/KLineAtlas-Desk.zip) · [本机包](preview/KLineAtlas-CN.zip) · [校验清单](preview/SHA256SUMS)
+
+- 2026-12-27 修复自动核对反复读取 90 秒历史缓存中的残缺数据。每个周期按收盘时间记录重试边界，满 60 秒后随前台刷新跳过该窗口缓存。手动重查、在途合并、限流退避和历史截止规则保持不变。
+- [隔离回归](preview/local.test.mjs)覆盖实时与历史、连续失败、手动重查后恢复和跨 15 分钟收盘。修复前复现 4 项失败。检出范围内 120 项 Node 和 6 项 Python 测试通过，静态包解包复测 91 项通过。未连接交易所或正式账户验收。
+- 静态包仅更新 confluence-ui.js。静态包 28 项、本机包 5 项通过逐文件对比和 SHA-256 校验。可回退至 [alpha.20](https://github.com/Dotds/KLineAtlas/tree/4c35b01dafc669d05ad76c1091e9c0a5c48a5533/preview)，无需迁移数据。
+
 ## 个人工作台 0.10.0-alpha.20 · 联动信号复盘的收盘边界
 
 [实现与测试](https://github.com/Dotds/KLineAtlas/commit/f66419bcffc9c27f4511d59e133fabe675e6159c) · [验收条件](preview/ROADMAP.md) · [静态包](preview/KLineAtlas-Desk.zip) · [本机包](preview/KLineAtlas-CN.zip) · [校验清单](preview/SHA256SUMS)
