@@ -1,5 +1,13 @@
 # 烛图交付记录
 
+## 个人工作台 0.10.0-alpha.22 · 联动图历史读数
+
+[实现与测试](https://github.com/Dotds/KLineAtlas/commit/00356bf0c43554acf7d385c5d5448f327c4a7d69) · [验收条件](preview/ROADMAP.md) · [静态包](preview/KLineAtlas-Desk.zip) · [本机包](preview/KLineAtlas-CN.zip) · [校验清单](preview/SHA256SUMS)
+
+- 2026-12-27 修复联动光标提前展示较长周期最终收盘价的问题。被联动的柱在选中时刻尚未收盘时，清除十字线报价、面板价格及主图逐柱读数和解读。保留原图走势、子图选点和多周期共振的截止时间。
+- [逐柱查看回归](preview/layout.test.mjs)修复前复现 4 项失败，新增共 5 项，含 360、390 和 1366 像素布局、主子图调换、同刻收盘、修订和未收盘更新。隔离环境 125 项 Node 和 6 项 Python 测试通过，静态包解包复测 102 项通过。未现场连接交易所或正式账户。
+- 静态包仅变更 layout.js、plot.js 和 tools.js，未增加请求或存储。静态包 28 项和本机包 5 项通过逐文件比对与 SHA-256 校验。可回退至 [alpha.21](https://github.com/Dotds/KLineAtlas/tree/0a888b513c96fa3628a1f1e01c3f0148f83feb8a/preview)。
+
 ## 个人工作台 0.10.0-alpha.21 · 主图共振缺柱后自动重查
 
 [实现与测试](https://github.com/Dotds/KLineAtlas/commit/38ab0b328ee7f8ebf5b17847e816e6753ffbe9e5) · [验收条件](preview/ROADMAP.md) · [静态包](preview/KLineAtlas-Desk.zip) · [本机包](preview/KLineAtlas-CN.zip) · [校验清单](preview/SHA256SUMS)
