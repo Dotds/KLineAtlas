@@ -1,5 +1,13 @@
 # 烛图交付记录
 
+## 个人工作台 0.10.0-alpha.28 · 共振订阅按合约共用本轮行情
+
+[实现与测试](https://github.com/Dotds/KLineAtlas/commit/d974fad6068e574fe6e5838c929639a652fdf1f2) · [验收条件](preview/ROADMAP.md) · [两个部署包和校验清单](https://github.com/Dotds/KLineAtlas/commit/d43be4fe0348bbb3d118004ab6bbb60d47daada5)
+
+- 2026-12-28 修复同轮首次读取失败后重复请求、恢复规则先读到旧缓存、跨过收盘时规则截止时间不一致的问题。先确定本轮到期的规则，再按合约读取三周期行情，保留各规则的独立基准和等待时间。
+- [新增四项回归](preview/local.test.mjs)在上一版静态包均失败，修复后通过。检出范围内 156 项 Node、6 项 Python 测试通过，静态包解压复测 142 项通过。隔离测试未连接交易所或正式账户。
+- [静态包](preview/KLineAtlas-Desk.zip) 28 项和[本机包](preview/KLineAtlas-CN.zip) 5 项均通过逐文件比对及 [SHA-256 校验](preview/SHA256SUMS)。静态包仅 local.js 有变化，无需迁移。可回退至 [alpha.27](https://github.com/Dotds/KLineAtlas/tree/c930c3ade74a31988d9f373b821852e964587fde/preview)。
+
 ## 个人工作台 0.10.0-alpha.27 · 复盘的历史截止时间
 
 [实现与测试](https://github.com/Dotds/KLineAtlas/commit/36861429766887bd5b21f4054138a82818e1ff81) · [验收条件](preview/ROADMAP.md) · [两个部署包和校验清单](https://github.com/Dotds/KLineAtlas/commit/e4a215b2590421d912265847c098570d6e001423)
