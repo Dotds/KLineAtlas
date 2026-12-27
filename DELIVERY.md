@@ -1,5 +1,13 @@
 # 烛图交付记录
 
+## 个人工作台 0.10.0-alpha.23 · 档案与提醒重新核对信号
+
+[实现与测试](https://github.com/Dotds/KLineAtlas/commit/293d8bf74e9f38ada3f0cf39ab6d58752ef1e027) · [验收条件](preview/ROADMAP.md) · [静态包](preview/KLineAtlas-Desk.zip) · [本机包](preview/KLineAtlas-CN.zip) · [校验清单](preview/SHA256SUMS)
+
+- 2026-12-27 修复「回看确认」可能复用旧历史，导致成交量修订后仍显示原信号的问题。币安永续重新取数，复用同一在途请求。按请求时间截断观察数据，检查返回的品种、周期和行情质量，并在展示前复核当前权限。保留原始档案、提醒及主图。
+- [六项回归](preview/local.test.mjs)覆盖修订与恢复、并发请求、错标的或错周期、时间边界、质量缺失和中途撤权。检出范围内 131 项 Node 与 6 项 Python 测试通过，静态包解包复测 108 项通过。测试使用隔离夹具，未现场连接交易所或正式账户。
+- 静态包仅变更 review-ui.js。静态包 28 项和本机包 5 项均通过逐文件比对与 SHA-256 校验。可回退至 [alpha.22](https://github.com/Dotds/KLineAtlas/tree/c7a6432ffe7596c8e43407b8a9e0083c506f79f7/preview)，无需迁移数据。
+
 ## 个人工作台 0.10.0-alpha.22 · 联动图历史读数
 
 [实现与测试](https://github.com/Dotds/KLineAtlas/commit/00356bf0c43554acf7d385c5d5448f327c4a7d69) · [验收条件](preview/ROADMAP.md) · [静态包](preview/KLineAtlas-Desk.zip) · [本机包](preview/KLineAtlas-CN.zip) · [校验清单](preview/SHA256SUMS)
