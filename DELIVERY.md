@@ -1,5 +1,13 @@
 # 烛图交付记录
 
+## 个人工作台 0.10.0-alpha.24 · 共振量价校验
+
+[实现与测试](https://github.com/Dotds/KLineAtlas/commit/76500bdb897f3671ec9e8860373498eb0237e421) · [验收条件](preview/ROADMAP.md) · [静态包](preview/KLineAtlas-Desk.zip) · [本机包](preview/KLineAtlas-CN.zip) · [校验清单](preview/SHA256SUMS)
+
+- 2026-12-27 修复共振计算接收未通过直连接口的历史时，缺量仍可建立基准或被判作行情修订的问题。只检查实际使用的永续收盘窗口，等值十进制字符串按数值计算和记录版本。原消息不变，旧版字符串摘要可能与新摘要不同。
+- [共振](confluence.test.mjs)和[订阅复盘](subscription.test.mjs)新增 5 项回归，修复前均失败。检出范围内 136 项 Node、6 项 Python 测试通过，静态包解包复测 122 项通过。隔离运行订阅程序验证缺量、零成交和真实数值变化，未连接正式账户或交易所验收。
+- 静态包仅更新 confluence.js，未增加行情请求或修改存储。静态包 28 项和本机包 5 项均通过逐文件比对和 SHA-256 校验。可回退至 [alpha.23](https://github.com/Dotds/KLineAtlas/tree/a70c2c38e779741af510654ccb89a8de78e5a066/preview)。
+
 ## 个人工作台 0.10.0-alpha.23 · 档案与提醒重新核对信号
 
 [实现与测试](https://github.com/Dotds/KLineAtlas/commit/293d8bf74e9f38ada3f0cf39ab6d58752ef1e027) · [验收条件](preview/ROADMAP.md) · [静态包](preview/KLineAtlas-Desk.zip) · [本机包](preview/KLineAtlas-CN.zip) · [校验清单](preview/SHA256SUMS)
