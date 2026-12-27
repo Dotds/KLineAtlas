@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import "./service/atlas_service/static/tools.js";
@@ -69,4 +71,125 @@ test("name or symbol search ignores case and extra spaces", () => {
   for (const t of [" nVda ", "伟达", ""])
     assert.equal(Workbench.matchItem(x, t), true);
   assert.equal(Workbench.matchItem(x, "BTC"), false);
+});
+
+// Exercise load() in both the account source and the generated personal desk.
+const plotSource = readFileSync(new URL("./service/atlas_service/static/plot.js", import.meta.url), "utf8");
+function gapChart() {
+  const row = t => ({ t, end:t+60, o:10, h:11, l:9, c:10, v:1, closed:true });
+  const pane = {frame:"1m", rows:[row(60)], status:"ok"};
+  const S = {epoch:3, version:7, panes:[pane],
+    current:{id:"BTCUSDT", provider:"binance", step:0.1, actions:["bars"]}};
+  const calls = [], events = {addEventListener(){}};
+  const source = {
+    primary:{bars:[row(180)]}, repair:{bars:[row(120)]},
+    wipes:0, syncs:0,
+  };
+  const load = runInNewContext(plotSource+"\nload", {
+    S, util:Workbench, $:()=>events, document:events, window:events,
+    dialog:{open:false}, AShare:{active:()=>false}, ResizeObserver:class{observe(){}},
+    query:args=>new URLSearchParams(args).toString(),
+    async api(path) {
+      const q = new URLSearchParams(path.split("?")[1]);
+      calls.push(q);
+      const answer = q.has("before") ? source.repair : source.primary;
+      return {authz_version:7, quality:"ok", ...await (typeof answer==="function" ? answer() : answer)};
+    },
+    wipe() { source.wipes++; S.epoch++; S.panes=[]; S.current=null; },
+    guard:fn=>fn(), sync(){source.syncs++;}, tip(){},
+  });
+  return {pane, S, source, row, calls, refresh:()=>load(pane)};
+}
+
+test("gap repair rechecks the authorization version from the start of the request", async () => {
+  for (const changeLocal of [false,true]) {
+    const {source, S, pane, refresh, row} = gapChart();
+    source.repair = () => {
+      if (changeLocal) S.version++;
+      return {authz_version:changeLocal ? 7 : 8, bars:[row(120)]};
+    };
+    await refresh();
+    assert.equal(source.wipes, 1);
+    assert.equal(source.syncs, 1);
+    assert.equal(S.current, null);
+    assert.equal(pane.loading, false);
+    assert.deepEqual(pane.rows.map(r=>r.t), [60,180]);
+  }
+});
+
+test("wrong contract or frame cannot enter the chart on either read", async () => {
+  for (const key of ["primary", "repair"]) {
+    for (const patch of [{instrument_id:"ETHUSDT"}, {frame:"15m"}]) {
+      const {source,pane,refresh} = gapChart();
+      Object.assign(source[key],patch);
+      await refresh();
+      assert.notEqual(pane.status, "ok");
+      assert.deepEqual(pane.rows.map(r=>r.t), key==="primary" ? [60] : [60,180]);
+    }
+  }
+});
+
+test("unverified history cannot restore analysis even when timestamps fit", async () => {
+  for (const key of ["primary","repair"]) {
+    for (const quality of [undefined, "delayed", "disputed", "stale", "gap"]) {
+      const {source,pane,refresh} = gapChart();
+      source[key].quality = quality;
+      await refresh();
+      assert.notEqual(pane.status, "ok");
+      assert.ok(!pane.rows.some(r=>r.t===120));
+    }
+  }
+});
+
+test("automatic repair excludes unfinished or out-of-window bars and preserves new disputes", async () => {
+  for (const reason of ["open","late","dispute"]) {
+    const {source,pane,refresh,row} = gapChart();
+    source.repair = () => {
+      if (reason==="dispute") pane.status="disputed";
+      return {bars:reason==="late" ? [row(120),row(240)] : [{...row(120), closed:reason!=="open"}]};
+    };
+    await refresh();
+    assert.equal(pane.status, reason==="dispute" ? "disputed" : "gap");
+    assert.deepEqual(pane.rows.map(r=>r.t), [60,180]);
+  }
+});
+
+test("a late rejection cannot clear the next instrument, an active rejection clears the view", async () => {
+  for (const stale of [true,false]) for (const status of [401,403]) {
+    const {source,S,pane,refresh} = gapChart();
+    source.repair = () => {
+      if (stale) { S.epoch++; S.current={id:"ETHUSDT"}; }
+      throw Object.assign(Error("denied"),{status});
+    };
+    await refresh();
+    assert.equal(source.wipes, stale ? 0 : 1);
+    assert.equal(source.syncs, stale ? 0 : 1);
+    if (stale) assert.equal(S.current.id, "ETHUSDT");
+    assert.equal(pane.loading, false);
+  }
+});
+
+test("one valid backfill restores a continuous window at the exact boundary", async () => {
+  const {pane,calls,refresh,source} = gapChart();
+  Object.assign(source.repair,{instrument_id:"BTCUSDT", frame:"1m"});
+  await refresh();
+  assert.deepEqual(calls.map(q=>q.get("before")), [null,"180"]);
+  assert.equal(pane.status,"ok");
+  assert.deepEqual(pane.rows.map(r=>r.t), [60,120,180]);
+});
+
+test("backfill cannot restore a locked, replaced, replaying or unauthorized chart", async () => {
+  for (const change of ["locked","blind","replaced","revoked"]) {
+    const {source,S,pane,refresh,row} = gapChart();
+    source.repair = () => {
+      if (change==="replaced") S.epoch++;
+      else if (change==="revoked") S.current.actions=[];
+      else S[change]=true;
+      return {bars:[row(120)]};
+    };
+    await refresh();
+    assert.deepEqual(pane.rows.map(r=>r.t), [60,180]);
+    assert.equal(source.wipes, change==="revoked" ? 1 : 0);
+    assert.equal(pane.loading, false);
+  }
 });

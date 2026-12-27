@@ -190,17 +190,39 @@ function latest() {
 }
 async function load(p, earlier = false) {
   const epoch = S.epoch,
+    version = S.version,
     queryArgs = { instrument_id: S.current.id, frame: p.frame };
   if (earlier && p.rows.length) queryArgs.before = p.rows[0].t;
   if (p.loading) return;
+  const active = () =>
+    epoch === S.epoch && !S.locked && !S.blind &&
+    S.current?.id === queryArgs.instrument_id && p.frame === queryArgs.frame;
+  function revoke() {
+    wipe();
+    if (dialog.open) closePanel();
+    guard(sync);
+  }
+  // Both the initial read and any repair belong to the same authorization
+  // snapshot. Never let an old response discard a newer chart.
+  function accept(data) {
+    if (!active()) return false;
+    if (S.version !== version || data.authz_version !== version || !can("bars")) {
+      revoke();
+      return false;
+    }
+    if (
+      (data.instrument_id != null && data.instrument_id !== queryArgs.instrument_id) ||
+      (data.frame != null && data.frame !== queryArgs.frame)
+    ) {
+      p.status = "unknown";
+      return false;
+    }
+    return true;
+  }
   p.loading = true;
   try {
     const data = await api("bars?" + query(queryArgs));
-    if (epoch !== S.epoch) return;
-    if (data.authz_version !== S.version) {
-      wipe();
-      return;
-    }
+    if (!accept(data)) return;
     const merged = util.merge(p.rows, data.bars, S.current.step);
     const gaps =
       S.current.provider === "binance" &&
@@ -212,13 +234,25 @@ async function load(p, earlier = false) {
         ? "gap"
         : (data.quality ?? "unknown");
     p.session = data.session;
-    if (p.status === "gap" && !earlier) {
+    if (p.status === "gap" && !earlier && data.quality === "ok") {
       const i = p.rows.findIndex((x, i, a) => i && a[i - 1].end !== x.t);
       if (i > 0) {
-        const back = await api(
-          "bars?" + query({ ...queryArgs, before: p.rows[i].t }),
-        );
-        if (epoch !== S.epoch) return;
+        const before = p.rows[i].t;
+        const back = await api("bars?" + query({ ...queryArgs, before }));
+        if (
+          !accept(back) ||
+          p.status !== "gap" ||
+          back.quality !== "ok" ||
+          !Array.isArray(back.bars) ||
+          back.bars.some((r) =>
+            r?.closed !== true ||
+            !Number.isSafeInteger(r.t) ||
+            !Number.isSafeInteger(r.end) ||
+            r.t >= r.end ||
+            r.end > before
+          )
+        )
+          return;
         const fix = util.merge(p.rows, back.bars, S.current.step);
         if (
           !fix.dispute &&
@@ -230,11 +264,9 @@ async function load(p, earlier = false) {
       }
     }
   } catch (e) {
-    if (epoch !== S.epoch) return;
-    if (e.status === 403) {
-      p.rows = [];
-      p.status = "暂无权限";
-    } else if (earlier) tip(e.message);
+    if (!active()) return;
+    if (e.status === 401 || e.status === 403) revoke();
+    else if (earlier) tip(e.message);
     else p.status = "offline";
   } finally {
     p.loading = false;
