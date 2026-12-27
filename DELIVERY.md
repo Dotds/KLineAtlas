@@ -1,5 +1,13 @@
 # 烛图交付记录
 
+## 个人工作台 0.10.0-alpha.27 · 复盘的历史截止时间
+
+[实现与测试](https://github.com/Dotds/KLineAtlas/commit/36861429766887bd5b21f4054138a82818e1ff81) · [验收条件](preview/ROADMAP.md) · [两个部署包和校验清单](https://github.com/Dotds/KLineAtlas/commit/e4a215b2590421d912265847c098570d6e001423)
+
+- 2026-12-28 修复个人版共振复盘和盲盘受到截止后异常柱影响的问题。先核对币安柱起止时间，再对截止时已经收盘的柱检查量价和连续性。非法截止时间不会触发当前行情请求。
+- [三项回归](preview/local.test.mjs)在旧静态包均失败，修复后通过。检出范围内 152 项 Node、6 项 Python 测试通过，静态包解压后 138 项通过。隔离测试未连接交易所或正式账户。
+- [静态包](preview/KLineAtlas-Desk.zip) 28 项和[本机包](preview/KLineAtlas-CN.zip) 5 项均通过逐文件比对和 [SHA-256 校验](preview/SHA256SUMS)。静态包仅 local.js 变化，无需迁移。可回退至 [alpha.26](https://github.com/Dotds/KLineAtlas/tree/ea7475a04f012c1748c0dbd363c738d9303d9bda/preview)。
+
 ## 个人工作台 0.10.0-alpha.26 · 实时更新期间的历史翻页
 
 [实现与测试](https://github.com/Dotds/KLineAtlas/commit/314b6ea03dcb74e5f5a647b6ad0a185429e67d72) · [验收条件](preview/ROADMAP.md) · [静态包](preview/KLineAtlas-Desk.zip) · [本机包](preview/KLineAtlas-CN.zip) · [校验清单](preview/SHA256SUMS)
