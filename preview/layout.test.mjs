@@ -52,7 +52,7 @@ function setup(width = 1366) {
       layout.inspect();
     },
     locate(t,end) { S.cursor=t; S.cursorEnd=end; layout.inspect(); },
-    latest() { layout.cancelJump(); S.cursor=S.cursorEnd=S.offset=null; chart.render(); },
+    latest() { S.historyJump=null; S.cursor=S.cursorEnd=S.offset=null; chart.render(); },
   };
   $("inspectBar").hidden = true;
   const layout = runInNewContext(source+"\nAtlasLayout", {
@@ -151,7 +151,7 @@ test("history steps across both viewport edges and stays in inspection until res
 test("panning clears a stale linked cursor and late history cannot pull the chart back", () => {
   const { $, S, chart, layout } = inspection();
   chart.locate(85,90);
-  const cancelled = layout.pendingJump();
+  const cancelled = Workbench.pendingJump(S);
   layout.panTo(50);
   chart.render();
   assert.ok(cancelled());
@@ -160,10 +160,10 @@ test("panning clears a stale linked cursor and late history cannot pull the char
   assert.equal($("inspectPrice").textContent,"100");
   $("nextBar").onclick();
   assert.equal(S.cursor,60);
-  const pending = layout.pendingJump();
+  const pending = Workbench.pendingJump(S);
   $("resumeBars").onclick();
   assert.ok(pending());
-  const whileLive = layout.pendingJump();
+  const whileLive = Workbench.pendingJump(S);
   chart.latest();
   assert.ok(whileLive());
 });
@@ -320,4 +320,21 @@ test("same closing boundary requires a confirmed linked bar and a valid cutoff",
   assert.equal($("inspectPrice").textContent, "137");
   assert.equal(Workbench.linkedPending({ ...hour, end:Date.now()+60000 },
     1045, Date.now()+120000), true);
+});
+
+test("a shorter linked close at the same opening cancels an earlier-page jump", () => {
+  const {S, chart} = inspection();
+  chart.locate(60,70);
+  const pending = Workbench.pendingJump(S);
+  chart.render();
+  assert.equal(pending(),false);
+  chart.locate(60,65);
+  assert.equal(pending(),true);
+});
+
+test("a fresh pointer gesture takes precedence over a pending earlier-page jump", () => {
+  const {S, layout} = inspection();
+  const pending = Workbench.pendingJump(S);
+  layout.beginDrag(S.panes[0],{clientX:30,timeStamp:100,pointerId:1});
+  assert.equal(pending(),true);
 });

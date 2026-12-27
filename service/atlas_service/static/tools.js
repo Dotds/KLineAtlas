@@ -149,6 +149,14 @@ globalThis.Workbench = (() => {
       return best ? [best] : [];
     });
   }
+  // Repainting the same cursor is harmless. A gesture or a different
+  // linked closing time must keep the current view when the read finishes.
+  function pendingJump(state) {
+    const { cursor, cursorEnd, offset } = state;
+    const token = (state.historyJump = {});
+    return () => state.historyJump !== token || state.cursor !== cursor ||
+      state.cursorEnd !== cursorEnd || state.offset !== offset;
+  }
   function matchItem(x, term) {
     return [x.code, x.name].some((v) =>
       String(v ?? "")
@@ -156,5 +164,5 @@ globalThis.Workbench = (() => {
         .includes(term.trim().toUpperCase()),
     );
   }
-  return { studies, defaults, merge, locate, linkedPending, exchange, levels, matchItem };
+  return { studies, defaults, merge, locate, linkedPending, pendingJump, exchange, levels, matchItem };
 })();

@@ -184,6 +184,7 @@ function controls() {
   ]);
 }
 function latest() {
+  S.historyJump = null;
   S.cursor = null;
   S.offset = null;
   render();
@@ -223,7 +224,13 @@ async function load(p, earlier = false) {
   try {
     const data = await api("bars?" + query(queryArgs));
     if (!accept(data)) return;
-    const merged = util.merge(p.rows, data.bars, S.current.step);
+    // A history response may overlap newer trades already on the chart.
+    const bars = queryArgs.before == null ? data.bars : data.bars.filter(
+      (r) => r?.closed === true && Number.isSafeInteger(r.t) &&
+        Number.isSafeInteger(r.end) && r.t < r.end && r.end <= queryArgs.before,
+    );
+    if (earlier && !bars.length) return;
+    const merged = util.merge(p.rows, bars, S.current.step);
     const gaps =
       S.current.provider === "binance" &&
       merged.rows.some((x, i, a) => i && a[i - 1].end !== x.t);
@@ -324,19 +331,16 @@ async function older() {
   const p = first();
   if (!p || p.loading || !p.rows.length || S.blind) return;
   const anchor = p.rows[0].t,
-    n = p.rows.length;
-  if (!S.offset) S.offset = p.rows.at(-1).t;
+    jumpCancelled = util.pendingJump(S);
   await load(p, true);
-  if (first() !== p) return;
-  if (p.rows.length > n) {
-    tip("已补入 " + (p.rows.length - n) + " 根，可向左翻页");
-    S.offset =
-      p.rows[
-        Math.max(
-          0,
-          p.rows.findIndex((x) => x.t === anchor) + Math.floor(chartSize() / 2),
-        )
-      ].t;
+  if (first() !== p || jumpCancelled()) return;
+  // The live tail can grow or roll over while history is loading.
+  const added = p.rows.findIndex((x) => x.t >= anchor);
+  if (added > 0) {
+    tip("已补入 " + added + " 根，可向左翻页");
+    const edge = Math.min(p.rows.length - 1, added + Math.floor(chartSize() / 2));
+    S.cursor = S.cursorEnd = null;
+    S.offset = p.rows[edge].t;
   }
   render();
 }
@@ -485,6 +489,7 @@ function render() {
       (!k && derived ? overlay(plot, rows, ind) : "") +
       '<span class="paneltag"></span>';
     el.onpointerdown = (e) => {
+      S.historyJump = null;
       pane.down = e.clientX;
       pane.when = Date.now();
       el.setPointerCapture(e.pointerId);

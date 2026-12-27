@@ -158,6 +158,7 @@ const AtlasLayout = (() => {
     }
   }
   function beginDrag(pane, e) {
+    S.historyJump = null;
     pane.drag = { id:e.pointerId, x:e.clientX, start:e.timeStamp, mode:null };
     pane.swipe = false;
   }
@@ -179,14 +180,8 @@ const AtlasLayout = (() => {
   }
   // Use the chart's loaded candles only. A selected bar is never a live quote.
   const inspectBar = $("inspectBar"), previous = $("prevBar"), next = $("nextBar");
-  let jumpVersion = 0;
-  function cancelJump() { jumpVersion++; }
-  function pendingJump() {
-    const version = jumpVersion, cursor = S.cursor, offset = S.offset;
-    return () => version !== jumpVersion || S.cursor !== cursor || S.offset !== offset;
-  }
   function panTo(t) {
-    cancelJump();
+    S.historyJump = null;
     S.cursor = S.cursorEnd = null;
     S.offset = t ?? null;
   }
@@ -241,7 +236,7 @@ const AtlasLayout = (() => {
     const {rows, index, start, end} = view;
     const target = index + delta, bar = rows[target];
     if (!bar || (S.line && target < start)) return;
-    cancelJump();
+    S.historyJump = null;
     // Shift the chart only at its edges. Do not resume live mode implicitly.
     if (target < start || target > end) {
       const edge = target < start ? target + chartSize() - 1 : target;
@@ -300,7 +295,7 @@ const AtlasLayout = (() => {
   icon(document.querySelector("#reading h2"), "解读");
   sync();
   return {
-    decorate, barInfo, inspect, resetInspect, step, panTo, pendingJump, cancelJump,
+    decorate, barInfo, inspect, resetInspect, step, panTo,
     preparePanes, beginDrag, tracing, endDrag,
   };
 })();

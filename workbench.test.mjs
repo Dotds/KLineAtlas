@@ -85,7 +85,9 @@ function gapChart() {
     primary:{bars:[row(180)]}, repair:{bars:[row(120)]},
     wipes:0, syncs:0,
   };
-  const load = runInNewContext(plotSource+"\nload", {
+  const tips = [];
+  const {load, older} = runInNewContext(plotSource+"\nrender = () => {}; ({load, older})", {
+    mobile:()=>true,
     S, util:Workbench, $:()=>events, document:events, window:events,
     dialog:{open:false}, AShare:{active:()=>false}, ResizeObserver:class{observe(){}},
     query:args=>new URLSearchParams(args).toString(),
@@ -96,9 +98,9 @@ function gapChart() {
       return {authz_version:7, quality:"ok", ...await (typeof answer==="function" ? answer() : answer)};
     },
     wipe() { source.wipes++; S.epoch++; S.panes=[]; S.current=null; },
-    guard:fn=>fn(), sync(){source.syncs++;}, tip(){},
+    guard:fn=>fn(), sync(){source.syncs++;}, tip:msg=>tips.push(msg),
   });
-  return {pane, S, source, row, calls, refresh:()=>load(pane)};
+  return {pane, S, source, row, calls, older, tips, refresh:()=>load(pane)};
 }
 
 test("gap repair rechecks the authorization version from the start of the request", async () => {
@@ -192,4 +194,69 @@ test("backfill cannot restore a locked, replaced, replaying or unauthorized char
     assert.equal(source.wipes, change==="revoked" ? 1 : 0);
     assert.equal(pane.loading, false);
   }
+});
+
+function historyChart() {
+  const chart = gapChart();
+  chart.S.zoom = 4;
+  chart.pane.rows = [180,240,300,360,420,480].map(chart.row);
+  return chart;
+}
+
+test("a live close during an empty or failed history read never counts as backfill", async () => {
+  for (const failed of [true,false]) {
+    const {pane, S, source, row, tips, older} = historyChart();
+    source.repair = () => {
+      pane.rows.push(row(540));
+      if (failed) throw Error("历史暂不可用");
+      return {bars:[]};
+    };
+    await older();
+    assert.ok(S.offset == null);
+    assert.ok(!tips.some(s=>s.includes("已补入")));
+    assert.equal(pane.rows.at(-1).t,540);
+  }
+});
+
+test("earlier count ignores the live tail, duplicate bars and out-of-window corrections", async () => {
+  const {pane, S, source, row, calls, tips, older} = historyChart();
+  S.cursor=420;
+  S.cursorEnd=480;
+  source.repair = () => {
+    pane.rows.push(row(540));
+    return {bars:[row(60),row(120),row(120),{...row(540),c:11}]};
+  };
+  await older();
+  assert.equal(calls[0].get("before"),"180");
+  assert.deepEqual(tips,["已补入 2 根，可向左翻页"]);
+  assert.equal(pane.rows.at(-1).c,10);
+  assert.equal(S.offset,300);
+  assert.equal(S.cursor,null);
+  assert.equal(S.cursorEnd,null);
+});
+
+test("a short history page clamps its right edge to the last available bar", async () => {
+  const {pane, S, source, row, older} = historyChart();
+  pane.rows = [row(180)];
+  S.zoom=56;
+  source.repair={bars:[row(120)]};
+  await older();
+  assert.equal(S.offset,180);
+  assert.equal(pane.loading,false);
+});
+
+test("older keeps a changed linked close but retains successfully loaded candles", async () => {
+  const {pane,S,source,row,tips,older} = historyChart();
+  S.cursor=420;
+  S.cursorEnd=480;
+  source.repair = () => {
+    S.cursorEnd=435;
+    return {bars:[row(120)]};
+  };
+  await older();
+  assert.equal(pane.rows[0].t,120);
+  assert.equal(S.cursor,420);
+  assert.equal(S.cursorEnd,435);
+  assert.ok(S.offset == null);
+  assert.equal(tips.length,0);
 });
