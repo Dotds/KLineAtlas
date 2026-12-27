@@ -327,6 +327,67 @@ test("pending retries share failures for one poll and keep contracts separate", 
   }
 });
 
+test("inbox versions ignore invalid volume and gaps strictly beyond each close", async (t) => {
+  const item = (await api("me/watchlists")).groups[0].items.find(x => x.id === "BTCUSDT");
+  const from = 1728000000000, interval = { from, t: from + 900000 };
+  let tail = "clean";
+  let calls = 0;
+  t.mock.method(globalThis, "fetch", async url => {
+    const q = new URL(url).searchParams, frame = q.get("interval");
+    const end = Number(q.get("endTime")) + 1, width = AtlasConfluence.spans[frame];
+    calls++;
+    const bar = (start, volume) => [start, 100, 101, 99, 100, volume, start + width - 1];
+    const rows = Array.from({ length: 150 }, (_, i) => bar(end - (150 - i) * width, 10));
+    if (tail === "volume") rows.push(bar(end, null));
+    if (tail === "gap") rows.push(bar(end + width, 10));
+    return Response.json(rows);
+  });
+  const check = () => AtlasSubscription.history(item, interval, (frame, before) =>
+    Trial.handle("GET", "/api/v1/bars?" + new URLSearchParams({
+      instrument_id: item.id, frame, before,
+    }), undefined, { "Cache-Control": "no-cache" }));
+  const original = await check();
+  for (tail of ["volume", "gap"]) {
+    calls = 0;
+    const result = await check();
+    assert.equal(calls, 4);
+    for (const side of ["before", "after"]) {
+      assert.deepEqual(result[side].base, original[side].base);
+      for (const part of result[side].parts) {
+        assert.equal(part.rows.length, 150);
+        assert.equal(part.rows.at(-1).end, part.end);
+      }
+    }
+  }
+});
+
+test("blind replay excludes a straddling month but validates timestamps and in-range data", async t => {
+  const jan = Date.UTC(2024, 0, 1), feb = Date.UTC(2024, 1, 1), mar = Date.UTC(2024, 2, 1);
+  const rows = [[jan, 2, 3, 1, 2, 0, feb - 1], [feb, null, 3, 1, 2, 1, mar - 1]];
+  t.mock.method(globalThis, "fetch", async () => Response.json(rows));
+  const replay = cutoff => api("me/replay", { instrument: "ETHUSDT", frame: "1M", cutoff });
+  const exact = await replay(feb);
+  assert.equal(exact.cutoff, feb);
+  assert.equal(exact.bars.length, 1);
+  assert.deepEqual(await replay(feb + 86400000), exact);
+  await assert.rejects(replay(mar), /价格/);
+  await assert.rejects(replay(jan), /完整柱/);
+  rows[1][6] = mar;
+  await assert.rejects(replay(feb + 1), /周期/);
+});
+
+test("an invalid historical cutoff never falls back to a live request", async t => {
+  const fetch = t.mock.method(globalThis, "fetch", async () => Response.json([]));
+  for (const cutoff of [undefined, null, 0, -1, 1.5, NaN, "bad", Date.now() + 60000]) {
+    await assert.rejects(api("me/replay", {
+      instrument: "ETHUSDT", frame: "15m", cutoff,
+    }), /截止时间/);
+  }
+  for (const before of ["", "0", "bad", "-1", "1.25", "0x10", "1e5", "9007199254740992"])
+    await assert.rejects(api("bars?instrument_id=ETHUSDT&frame=15m&before=" + before), /截止时间/);
+  assert.equal(fetch.mock.callCount(), 0);
+});
+
 test("inbox rechecks see repairs and revisions immediately without duplicating windows", async (t) => {
   const item = (await api("me/watchlists")).groups[0].items.find(x => x.id === "ETHUSDT");
   const from = 1728000000000, interval = { from, t: from + 900000 };

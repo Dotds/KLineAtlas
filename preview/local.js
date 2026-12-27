@@ -165,6 +165,11 @@ globalThis.Trial = (() => {
         };
     return now - latest.t > 15000 ? { ...latest, quality: "stale" } : latest;
   }
+  function historyCutoff(ms) {
+    if (!Number.isSafeInteger(ms) || ms <= 0 || ms > timeMS())
+      fail("请选择有效的历史截止时间");
+    return ms;
+  }
   async function bars(id, frame, before, revalidate = false) {
     if (csvs.has(id)) {
       const file = csvs.get(id);
@@ -188,11 +193,25 @@ globalThis.Trial = (() => {
       before ? 90000 : 4000,
       revalidate,
     );
-    if (!raw.length) fail("无该时段历史");
-    const data = AtlasFeed.history(raw, frame)
-      .map((r) => ({ ...r, end: AtlasFeed.next(r.t, frame) }))
-      .filter((r) => !before || r.end <= before);
-    if (!data.length) fail("无更早的完整柱");
+    if (!Array.isArray(raw) || !raw.length) fail("无该时段历史");
+    // Binance close times are inclusive. Check both timestamps before
+    // excluding a candle, without reading later prices or mutating the cache.
+    const windowRows = before
+      ? raw.filter((row) => {
+          if (!Array.isArray(row)) fail("历史数据不可用");
+          const start = row[0], close = row[6];
+          if (
+            !Number.isSafeInteger(start) || start <= 0 ||
+            !Number.isSafeInteger(close) || close < start ||
+            close >= 8640000000000000 ||
+            close + 1 !== AtlasFeed.next(start, frame)
+          ) fail("K 线周期不符");
+          return close < before;
+        })
+      : raw;
+    if (!windowRows.length) fail("无更早的完整柱");
+    const data = AtlasFeed.history(windowRows, frame)
+      .map((r) => ({ ...r, end: AtlasFeed.next(r.t, frame) }));
     const quality =
       !before && data.at(-1).end < timeMS() - 15000 ? "stale" : "ok";
     return { bars: data, quality, session: "contract", authz_version: 1 };
@@ -436,8 +455,12 @@ globalThis.Trial = (() => {
         authz_version: 1,
         session: "contract",
       };
-    if (path === "bars")
-      return bars(id, frame, Number(q.get("before")), h["Cache-Control"] === "no-cache");
+    if (path === "bars") {
+      const raw = q.get("before");
+      if (raw !== null && !/^\d+$/.test(raw)) fail("历史截止时间无效");
+      const before = raw === null ? undefined : historyCutoff(Number(raw));
+      return bars(id, frame, before, h["Cache-Control"] === "no-cache");
+    }
     if (path === "depth") {
       valid(id);
       const book = await request("depth?symbol=" + id + "&limit=5");
@@ -479,7 +502,7 @@ globalThis.Trial = (() => {
       return entry;
     }
     if (path === "me/replay") {
-      const rows = await history(b.instrument, b.frame, b.cutoff);
+      const rows = await history(b.instrument, b.frame, historyCutoff(b.cutoff));
       const digest = Array.from(
         new Uint8Array(
           await crypto.subtle.digest(
