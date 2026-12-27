@@ -327,6 +327,120 @@ test("pending retries share failures for one poll and keep contracts separate", 
   }
 });
 
+async function pairedSubscriptions(t, end, serve, offset = 10000) {
+  storage.clear();
+  globalThis.document = { hidden: false };
+  globalThis.S = { blind: null };
+  t.after(() => {
+    delete globalThis.document;
+    delete globalThis.S;
+    storage.clear();
+  });
+  const ctx = { clock: end + offset, reads: [] };
+  t.mock.method(Date, "now", () => ctx.clock);
+  t.mock.method(globalThis, "fetch", async url => {
+    const q = new URL(url).searchParams, frame = q.get("interval");
+    const stop = Number(q.get("endTime")) + 1, width = AtlasConfluence.spans[frame];
+    ctx.reads.push([frame, stop]);
+    const rows = Array.from({ length: 150 }, (_, i) => {
+      const start = stop - (150 - i) * width;
+      return [start, 100, 101, 99, 100, 10, start + width - 1];
+    });
+    return serve(frame, rows, ctx) ?? Response.json(rows);
+  });
+  for (const side of ["l", "h"])
+    await api("me/alerts", {
+      instrument: "BTCUSDT", side, frame: "15m", mode: "confluence", change: "all",
+      quiet: [0, 0], zone: "UTC", repeat: false, cooldown: 1,
+    });
+  ctx.checks = async () => (await api("me/alerts")).rules.map(r => r.check);
+  return ctx;
+}
+
+test("a transient first read failure is shared until both subscriptions can retry", async t => {
+  const end = Date.UTC(2024, 8, 20);
+  let failed = false;
+  const ctx = await pairedSubscriptions(t, end, frame => {
+    if (frame === "1h" && !failed) {
+      failed = true;
+      return new Response(null, { status: 503 });
+    }
+  });
+  await Trial.poll();
+  assert.equal(ctx.reads.length, 3);
+  const pending = { pending: true, end: null };
+  assert.deepEqual(await ctx.checks(), [pending, pending]);
+  ctx.clock += 59999;
+  await Trial.poll();
+  assert.equal(ctx.reads.length, 3);
+  ctx.clock++;
+  await Trial.poll();
+  assert.equal(ctx.reads.length, 6);
+  const ready = { pending: false, end };
+  assert.deepEqual(await ctx.checks(), [ready, ready]);
+  assert.deepEqual((await api("me/inbox")).messages, []);
+});
+
+test("a resumed rule listed first shares the pending rule's fresh history", async t => {
+  const end = Date.UTC(2024, 8, 21);
+  let missing = true;
+  const ctx = await pairedSubscriptions(t, end, (frame, rows) => {
+    if (frame === "4h" && missing) rows.pop();
+  });
+  await Trial.poll();
+  const [first] = (await api("me/alerts")).rules;
+  assert.ok(first.check.pending);
+  await api("me/alerts", { id: first.id, enabled: false }, first.revision);
+  await api("me/alerts", { id: first.id, enabled: true }, first.revision + 1);
+  missing = false;
+  ctx.clock += 60000;
+  const capture = t.mock.method(AtlasSubscription, "capture");
+  await Trial.poll();
+  const ready = { pending: false, end };
+  assert.deepEqual(await ctx.checks(), [ready, ready]);
+  assert.equal(capture.mock.callCount(), 1);
+  assert.equal(ctx.reads.length, 6);
+  assert.deepEqual((await api("me/inbox")).messages, []);
+});
+
+test("a resumed subscription cannot shorten another rule's retry delay", async t => {
+  const end = Date.UTC(2024, 8, 23);
+  const ctx = await pairedSubscriptions(t, end, (frame, rows, state) => {
+    if (frame === "1h" && state.reads.length <= 3)
+      return new Response(null, { status: 503 });
+  });
+  await Trial.poll();
+  const [first] = (await api("me/alerts")).rules;
+  await api("me/alerts", { id: first.id, enabled: false }, first.revision);
+  await api("me/alerts", { id: first.id, enabled: true }, first.revision + 1);
+  ctx.clock += 59999;
+  await Trial.poll();
+  const ready = { pending: false, end };
+  assert.deepEqual(await ctx.checks(), [ready, { pending: true, end: null }]);
+  assert.equal(ctx.reads.length, 4);
+  ctx.clock++;
+  await Trial.poll();
+  assert.deepEqual(await ctx.checks(), [ready, ready]);
+  assert.equal(ctx.reads.length, 7);
+  assert.deepEqual((await api("me/inbox")).messages, []);
+});
+
+test("crossing a 15m close during a read keeps one cutoff until the next poll", async t => {
+  const end = Date.UTC(2024, 8, 22), span = AtlasSubscription.span;
+  const ctx = await pairedSubscriptions(t, end, (_frame, _rows, state) => {
+    state.clock = end + span + AtlasSubscription.grace;
+  }, span - 1);
+  await Trial.poll();
+  const previous = { pending: false, end };
+  assert.deepEqual(await ctx.checks(), [previous, previous]);
+  assert.equal(ctx.reads.length, 3);
+  await Trial.poll();
+  const next = { pending: false, end: end + span };
+  assert.deepEqual(await ctx.checks(), [next, next]);
+  assert.equal(ctx.reads.length, 4);
+  assert.deepEqual(ctx.reads.at(-1), ["15m", end + span]);
+});
+
 test("inbox versions ignore invalid volume and gaps strictly beyond each close", async (t) => {
   const item = (await api("me/watchlists")).groups[0].items.find(x => x.id === "BTCUSDT");
   const from = 1728000000000, interval = { from, t: from + 900000 };

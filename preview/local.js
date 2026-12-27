@@ -629,8 +629,7 @@ globalThis.Trial = (() => {
       if (get)
         return {
           rules: d.alerts.map((a) => {
-            const entry = prior.get(a.id);
-            const last = entry?.revision === a.revision ? entry : null;
+            const last = previous(a);
             return {
               ...a,
               allowed: !!obj(a.instrument),
@@ -711,6 +710,27 @@ globalThis.Trial = (() => {
     generation++;
     prior.clear();
   }
+  function previous(rule) {
+    const entry = prior.get(rule.id);
+    return entry?.revision === rule.revision ? entry : null;
+  }
+  function planSubscriptions(rules) {
+    const ts = timeMS(), cut = AtlasConfluence.boundary("15m", ts);
+    const contracts = new Map(), due = new Map();
+    if (ts < cut + AtlasSubscription.grace) return due;
+    // Plan before the first read. A retry must bypass the 90s cache even
+    // when a newly enabled rule occurs first in the list.
+    for (const rule of rules) {
+      if (rule.mode !== "confluence") continue;
+      const old = previous(rule);
+      if (old?.base?.end >= cut || old?.retry > ts) continue;
+      const batch = contracts.get(rule.instrument) ?? { cut, fresh: false };
+      if (old?.pending) batch.fresh = true;
+      contracts.set(rule.instrument, batch);
+      due.set(rule.id, batch);
+    }
+    return due;
+  }
   async function snapshot(id, cut, fresh) {
     const C = AtlasConfluence;
     const data = await Promise.all(
@@ -726,45 +746,38 @@ globalThis.Trial = (() => {
     );
     return base;
   }
-  async function observe(a, old, seq, retries) {
-    const U = AtlasSubscription,
-      C = AtlasConfluence,
-      ts = timeMS(),
-      cut = C.boundary("15m", ts);
-    if (ts < cut + U.grace || old?.base?.end >= cut || old?.retry > ts) return;
+  async function observe(a, old, seq, batch) {
+    if (!batch) return;
     try {
-      // A failed window can stay cached for 90s, past the 60s retry.
-      // Share the fresh observation (including failure), never the rule state.
-      const key = a.instrument + "/" + cut;
-      if (old?.pending && !retries.has(key))
-        retries.set(key, snapshot(a.instrument, cut, true));
-      const current = await (retries.get(key) ??
-        snapshot(a.instrument, cut, false));
-      return U.evaluate(a, old?.base, current);
+      // Start lazily to preserve the request rate. Share even rejected reads.
+      batch.read ??= snapshot(a.instrument, batch.cut, batch.fresh);
+      return AtlasSubscription.evaluate(a, old?.base, await batch.read);
     } catch {
-      if (seq === generation && !S.blind && !document.hidden)
+      if (seq === generation && !S.blind && !document.hidden) {
+        batch.retry ??= timeMS() + 60000;
         prior.set(a.id, {
           revision: a.revision,
           base: old?.base,
           pending: true,
-          retry: timeMS() + 60000,
+          retry: batch.retry,
         });
+      }
     }
   }
   async function poll() {
     if (polling || document.hidden || S.blind) return;
     polling = true;
-    const seq = generation,
-      retries = new Map();
+    const seq = generation;
     try {
-      for (const a of read().alerts.filter((x) => x.enabled)) {
+      const rules = read().alerts.filter((x) => x.enabled);
+      const due = planSubscriptions(rules);
+      for (const a of rules) {
         if (seq !== generation || S.blind || document.hidden) break;
         try {
-          const entry = prior.get(a.id),
-            old = entry?.revision === a.revision ? entry : null;
+          const old = previous(a);
           let sample, hit, result;
           if (a.mode === "confluence") {
-            result = await observe(a, old, seq, retries);
+            result = await observe(a, old, seq, due.get(a.id));
             if (!result) continue;
             sample = result.sample;
           } else if ("price" in a) {
