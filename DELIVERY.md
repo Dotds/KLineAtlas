@@ -1,5 +1,13 @@
 # 烛图交付记录
 
+## 个人工作台 0.10.0-alpha.25 · 图表自动补柱的权限和质量核对
+
+[实现与测试](https://github.com/Dotds/KLineAtlas/commit/65a951a28ed3a3a719f032910e4a6240fca49a7a) · [验收条件](preview/ROADMAP.md) · [静态包](preview/KLineAtlas-Desk.zip) · [本机包](preview/KLineAtlas-CN.zip) · [校验清单](preview/SHA256SUMS)
+
+- 2026-12-27 修复自动补柱未复核权限版本、可能把待核行情标为正常的问题。两次取数均检查权限及响应中的品种和周期。拒绝未收盘或越界的补柱，保护请求期间新出现的争议状态。旧窗口的拒绝响应不清空新图。
+- [7 项新增回归](workbench.test.mjs)覆盖权限变化、迟到响应、错误品种和周期、质量、时间边界与合法补齐。检出范围内 143 项 Node 和 6 项 Python 测试通过，静态包解包复测 129 项通过。使用隔离测试，未现场连接交易所或正式账户。
+- 静态包仅更新 plot.js，未改动行情源和本机存储。静态包 28 项和本机包 5 项通过逐文件比对和 SHA-256 校验。可回退至 [alpha.24](https://github.com/Dotds/KLineAtlas/tree/dbf81d8fe1dfe1169d44c3778c28d483d2605faa/preview)。
+
 ## 个人工作台 0.10.0-alpha.24 · 共振量价校验
 
 [实现与测试](https://github.com/Dotds/KLineAtlas/commit/76500bdb897f3671ec9e8860373498eb0237e421) · [验收条件](preview/ROADMAP.md) · [静态包](preview/KLineAtlas-Desk.zip) · [本机包](preview/KLineAtlas-CN.zip) · [校验清单](preview/SHA256SUMS)
