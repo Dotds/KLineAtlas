@@ -1,5 +1,13 @@
 # 烛图交付记录
 
+## 个人工作台 0.10.0-alpha.26 · 实时更新期间的历史翻页
+
+[实现与测试](https://github.com/Dotds/KLineAtlas/commit/314b6ea03dcb74e5f5a647b6ad0a185429e67d72) · [验收条件](preview/ROADMAP.md) · [静态包](preview/KLineAtlas-Desk.zip) · [本机包](preview/KLineAtlas-CN.zip) · [校验清单](preview/SHA256SUMS)
+
+- 2026-12-27 修复「更早」把等待期间的实时新柱计入历史、在空响应或失败后跳页的问题。按原最早开盘时刻统计补入量，限制翻页右端。新手势或同一开盘时刻的联动收盘变化会取消原跳页，保留可用历史。
+- [加载与计数](workbench.test.mjs)和[联动及手势](preview/layout.test.mjs)新增 6 项回归。检出范围内 149 项 Node、6 项 Python 测试通过，静态包解包复测 135 项通过。隔离测试未连接交易所或正式账户。
+- 静态包更新 plot.js、tools.js、layout.js。静态包 28 项和本机包 5 项通过逐文件比对及 SHA-256 校验。无需迁移数据，可回退至 [alpha.25](https://github.com/Dotds/KLineAtlas/tree/22de53846f840598048a094e45bcdeab320d6d6c/preview)。
+
 ## 个人工作台 0.10.0-alpha.25 · 图表自动补柱的权限和质量核对
 
 [实现与测试](https://github.com/Dotds/KLineAtlas/commit/65a951a28ed3a3a719f032910e4a6240fca49a7a) · [验收条件](preview/ROADMAP.md) · [静态包](preview/KLineAtlas-Desk.zip) · [本机包](preview/KLineAtlas-CN.zip) · [校验清单](preview/SHA256SUMS)
