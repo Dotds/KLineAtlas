@@ -14,6 +14,26 @@ globalThis.AtlasConfluence = (() => {
       b.confirmed - a.confirmed ||
       a.low - b.low;
   }
+  // The account worker and browser can receive bars without going through
+  // the exchange adapter. Normalize before comparisons and versioning.
+  function perpetualBar(row) {
+    let bar = row;
+    for (const key of ["o", "h", "l", "c", "v"]) {
+      const raw = row[key];
+      let n = raw;
+      if (typeof raw === "string" && /^\d+(?:\.\d+)?$/.test(raw)) {
+        n = Number(raw);
+        if (n === 0 && /[1-9]/.test(raw)) n = NaN;
+      }
+      if (!Number.isFinite(n) || (key === "v" ? n < 0 : n <= 0))
+        throw Error(key === "v" ? "收盘成交量无效" : "收盘价格无效");
+      if (n !== raw) {
+        if (bar === row) bar = { ...row };
+        bar[key] = n;
+      }
+    }
+    return bar;
+  }
   function inspect(
     frame,
     source,
@@ -34,6 +54,7 @@ globalThis.AtlasConfluence = (() => {
     if (rows.length < warmup) throw Error("已收盘不足 " + warmup + " 根");
     if (continuous && rows.at(-1).end !== end) throw Error("缺少最近收盘柱");
     for (let i = 0; i < rows.length; i++) {
+      if (continuous) rows[i] = perpetualBar(rows[i]);
       const r = rows[i],
         prior = rows[i - 1];
       if (
