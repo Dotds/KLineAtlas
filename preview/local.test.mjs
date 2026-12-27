@@ -845,3 +845,119 @@ test("miniTicker contract type does not accept boolean or array coercion", () =>
   for (const st of [1, "1"])
     assert.ok(TrialMarket.decode({...packet, data: {...packet.data, st}}, now));
 });
+
+// Drive both saved-signal entry points through the real trial history cache.
+function storedSignal(t, start = 1740000000000) {
+  const minute = 60000, now = start + 220 * minute;
+  t.mock.method(Date, "now", () => now);
+  const item = { id:"BTCUSDT", code:"BTCUSDT", provider:"binance", step:0.01,
+    available:true, actions:["bars", "derive", "store"] };
+  const raw = Array.from({length:200}, (_, i) => {
+    const price = i < 171 ? 100 + Math.sin(i * 0.3) * 2 : i < 176 ? 108 : 93;
+    const at = start + i * minute;
+    return [at, price, price+1, price-1, price, 10, at+minute-1];
+  });
+  const bars = AtlasFeed.history(raw, "1m").map(r => ({...r, end:r.t+minute}));
+  const record = AtlasReview.collect(bars, {tick:item.step}).records.find(r=>r.kind==="up" && r.i===171);
+  assert.ok(record);
+  const S = {version:1, epoch:1, current:item}, calls=[], panels=[];
+  t.mock.method(globalThis, "fetch", async url => {
+    calls.push(new URL(url).searchParams);
+    return Response.json(raw);
+  });
+  const hooks = {
+    api: (path, body, method="GET", headers) =>
+      Trial.handle(method, "/api/v1/" + path, body, headers),
+    version: AtlasReview.version,
+  };
+  const events = {addEventListener(){}};
+  const env = {
+    S, modalID:0, choices:{"1m":"1分"}, Date, window:events, dialog:{...events, open:true},
+    AtlasReview:{...AtlasReview, version:(...args)=>hooks.version(...args)},
+    all:()=>[item], query:args=>new URLSearchParams(args).toString(),
+    api:(...args)=>hooks.api(...args), fmt:String, time:String, esc:String,
+    panel(title, html) { panels.push(html); },
+    $:id=>id==="reviewScreen" ? null : {lastElementChild:{previousElementSibling:{}}},
+    ResizeObserver:class {observe(){} disconnect(){}},
+  };
+  const ui = runInNewContext(readFileSync(new URL(
+    "../service/atlas_service/static/review-ui.js", import.meta.url
+  ),"utf8")+"\nSignalReview", env);
+  return {env, hooks, calls, panels, bars, raw, record, item,
+    open:(origin="档案 v1")=>ui.stored(item.id,"1m",record,origin,()=>{})};
+}
+
+test("saved signal rechecks detect an immediate correction, merge pending reads and recover", async t => {
+  const {open, calls, panels, raw, record} = storedSignal(t);
+  const original = structuredClone(record);
+  await open();
+  assert.match(panels[0], /档案 v1/);
+  assert.equal(+calls[0].get("endTime"), record.confirmed + 12*60000 - 1);
+  raw[171][5] = 80; // confirmed volume ratio no longer matches the archived proof
+  await assert.rejects(open("提醒"), /历史已变化/);
+  assert.equal(panels.length, 1);
+  raw[171][5] = 10;
+  await Promise.all([open(), open("提醒")]);
+  assert.equal(calls.length, 3);
+  assert.equal(panels.length, 2);
+  assert.match(panels[1], /提醒/);
+  assert.deepEqual(record, original);
+});
+
+test("saved signal refuses a different response identity before comparing evidence", async t => {
+  const {hooks, open, panels, bars} = storedSignal(t);
+  for (const wrong of [{instrument_id:"ETHUSDT"},{frame:"1h"}]) {
+    hooks.api = async()=>({bars, quality:"ok", authz_version:1, ...wrong});
+    await assert.rejects(open(), /标的或周期/);
+  }
+  assert.equal(panels.length, 0);
+});
+
+test("saved signal version stops at the requested end even if more history arrives", async t => {
+  const {hooks, open, bars, record, panels} = storedSignal(t);
+  hooks.api = async()=>({bars, quality:"ok", authz_version:1});
+  let end;
+  hooks.version = async rows=>{end=rows.at(-1).end; return "ok";};
+  await open();
+  assert.equal(end, record.confirmed + 12*60000);
+  assert.equal(panels.length, 1);
+});
+
+test("saved signal cannot open after authorization changes while computing the version", async t => {
+  const {env, hooks, open, panels} = storedSignal(t);
+  hooks.version = async()=>{env.S.version++; return "ok";};
+  await open();
+  assert.equal(panels.length, 0);
+});
+
+test("saved signal rejects invalid proof times without fetching and fails closed on missing quality", async t => {
+  const {open, hooks, calls, record, panels, bars} = storedSignal(t);
+  const {confirmed} = record;
+  for (const value of [record.t, String(confirmed), NaN, Date.now()+1]) {
+    record.confirmed = value;
+    await assert.rejects(open(), /时刻无效/);
+  }
+  assert.equal(calls.length, 0);
+  record.confirmed = confirmed;
+  hooks.api = async()=>({bars, authz_version:1});
+  await assert.rejects(open(), /尚未核对/);
+  assert.equal(panels.length, 0);
+});
+
+test("recent saved signals stop at request time and drop responses after action removal", async t => {
+  const {open, hooks, record, item, panels, bars} = storedSignal(t);
+  const now = record.confirmed + 3*60000;
+  t.mock.method(Date, "now", () => now);
+  hooks.api = async path=>{
+    assert.doesNotMatch(path, /before=/);
+    return {bars, quality:"ok", authz_version:1};
+  };
+  await open();
+  assert.match(panels[0], /max="3"/);
+  hooks.api = async()=>{
+    item.actions = ["bars","store"];
+    return {bars, quality:"ok", authz_version:1};
+  };
+  await open("提醒");
+  assert.equal(panels.length, 1);
+});
