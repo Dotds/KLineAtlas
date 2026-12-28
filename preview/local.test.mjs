@@ -836,7 +836,7 @@ test("personal stream discards invalid candles and accepts the next valid close"
   const bars = [];
   feed.onmessage = e => bars.push(JSON.parse(e.data).bar);
   const send = (patch, E = end) => feed.socket.onmessage({
-    data: JSON.stringify({ data: { e: "kline", s: "BTCUSDT", E,
+    data: JSON.stringify({ stream: "btcusdt@kline_15m", data: { e: "kline", s: "BTCUSDT", E,
       k: { s: "BTCUSDT", i: "15m", t: start, T: end - 1, o: 1, h: 2, l: 1,
         c: 2, v: "0", x: true, ...patch } } }),
   });
@@ -848,6 +848,127 @@ test("personal stream discards invalid candles and accepts the next valid close"
   assert.equal(bars.length, 1);
   assert.equal(bars[0].v, 0);
   assert.equal(bars[0].closed, true);
+});
+
+// Isolate the real discovery, combined stream and quote cache from other tests.
+function personalFeed(extra = []) {
+  const time = 1728000900000, requests = [], sockets = [], heartbeats = [];
+  const instruments = ["BTC", "LINK", "LTC"].map(baseAsset => ({
+    baseAsset, symbol: baseAsset + "USDT", pair: baseAsset + "USDT",
+    underlyingType: "COIN", contractType: "PERPETUAL", status: "TRADING",
+    quoteAsset: "USDT", filters: [{ filterType: "PRICE_FILTER", tickSize: "0.01" }],
+  }));
+  const env = {
+    AtlasInstruments, AtlasFeed, URL, URLSearchParams, Response, AbortController,
+    Date: { now: () => time }, location: { href: "https://test.invalid/" },
+    window: {}, document: { addEventListener() {} }, $: () => ({}),
+    localStorage: { getItem: () => JSON.stringify({ extra }) },
+    TrialMarket: { install() {} }, setInterval() {}, clearTimeout() {},
+    setTimeout(fn, ms) { if (ms === 25000) heartbeats.push(fn); },
+    WebSocket: class { constructor(url) { sockets.push(url); } close() {} },
+    async fetch(url) {
+      requests.push(url);
+      if (!url.endsWith("/exchangeInfo")) throw Error("unexpected request");
+      return Response.json({ symbols: instruments });
+    },
+  };
+  const source = path => readFileSync(new URL(path, import.meta.url), "utf8");
+  runInNewContext(source("../perps.js") + "\n" + source("./local.js"), env);
+  const trial = env.Trial;
+  trial.install();
+  function open(id) {
+    const feed = new trial.Feed("/live?instrument_id=" + id + "&frame=15m");
+    const messages = [], receive = feed.socket.onmessage;
+    feed.onmessage = e => messages.push(JSON.parse(e.data));
+    const send = (stream, data) => receive({ data: JSON.stringify({ stream, data }) });
+    const trade = (patch = {}) => send(id.toLowerCase() + "@aggTrade", {
+      e: "aggTrade", s: id, E: time, T: time, a: 1, m: false, p: "12.5", q: "1", ...patch,
+    });
+    return { feed, send, trade, messages };
+  }
+  return { open, requests, sockets, heartbeats, time, perps: env.AtlasPerps,
+    ready: () => new Promise(resolve => setImmediate(resolve)),
+    get: path => trial.handle("GET", "/api/v1/" + path) };
+}
+
+test("a searched perpetual gets live trades without enrolling the entire directory", async () => {
+  const ctx = personalFeed();
+  await ctx.ready();
+  const { items } = await ctx.get("instruments?q=LINK");
+  assert.equal(items[0].id, "LINKUSDT");
+  const { trade, messages, send } = ctx.open(items[0].id);
+  send("linkusdt@aggTrade", { e: "other", s: "LINKUSDT", E: ctx.time });
+  assert.equal(ctx.perps.has("LINKUSDT.P"), false);
+  trade();
+  assert.equal(messages.length, 1);
+  assert.equal(messages[0].quote.quality, "push");
+  assert.equal((await ctx.get("quotes?instrument_id=LINKUSDT")).quotes.LINKUSDT.price, 12.5);
+  assert.equal(ctx.perps.has("LTCUSDT.P"), false);
+  assert.equal(ctx.requests.length, 1);
+  assert.deepEqual(ctx.sockets, [
+    "wss://fstream.binance.com/market/stream?streams=linkusdt@aggTrade/linkusdt@kline_15m",
+  ]);
+});
+
+test("restored contracts wait for live verification and use the same connection afterwards", async () => {
+  const ctx = personalFeed([["LINKUSDT.P", {}], ["GONEUSDT.P", {}]]);
+  const link = ctx.open("LINKUSDT"), gone = ctx.open("GONEUSDT");
+  const bar = (connection, s) => connection.send(s.toLowerCase() + "@kline_15m", {
+    e: "kline", s, E: ctx.time, k: {
+      s, i: "15m", t: ctx.time - 900000, T: ctx.time - 1, o: 1, h: 2, l: 1, c: 2, v: 0, x: true,
+    },
+  });
+  bar(link, "LINKUSDT");
+  link.trade();
+  assert.equal(link.messages.length, 0);
+  await ctx.ready();
+  gone.trade();
+  bar(gone, "GONEUSDT");
+  assert.equal(gone.messages.length, 0);
+  link.trade({ st: "1" });
+  bar(link, "LINKUSDT");
+  assert.equal(link.messages.length, 2);
+  assert.equal(link.messages[1].bar.closed, true);
+  assert.equal(ctx.sockets.length, 2);
+});
+
+test("wrong stream, invalid contract type and future events never refresh the main feed", () => {
+  const { open, time, heartbeats } = personalFeed();
+  const { send, trade, messages } = open("BTCUSDT");
+  const stream = "btcusdt@kline_15m";
+  const data = { e: "kline", s: "BTCUSDT", E: time, k: {
+    s: "BTCUSDT", i: "15m", t: time - 900000, T: time - 1,
+    o: 1, h: 2, l: 1, c: 2, v: "0", x: true,
+  }};
+  for (const other of [undefined, "ethusdt@kline_15m", "btcusdt@kline_1h", "btcusdt@aggTrade"])
+    send(other, data);
+  for (const st of [true, [1], "01", null, 2]) {
+    send(stream, { ...data, st });
+    trade({ st });
+  }
+  send(stream, { ...data, E: time + 5001 });
+  assert.equal(messages.length, 0);
+  assert.equal(heartbeats.length, 1);
+  send(stream, { ...data, E: time + 5000, st: 1 });
+  trade({ st: "1" });
+  assert.equal(messages.length, 2);
+  assert.equal(heartbeats.length, 3);
+});
+
+test("a queued callback from a closed stream cannot replace the active trade or restart timers", async () => {
+  const ctx = personalFeed();
+  const old = ctx.open("BTCUSDT");
+  let errors = 0;
+  old.feed.onerror = () => errors++;
+  old.feed.close();
+  const current = ctx.open("BTCUSDT");
+  current.trade();
+  ctx.heartbeats[0]();
+  old.trade({ p: "99", T: ctx.time + 1 });
+  assert.equal(errors, 0);
+  assert.equal(old.messages.length, 0);
+  assert.equal(ctx.heartbeats.length, 3);
+  assert.equal((await ctx.get("quotes?instrument_id=BTCUSDT")).quotes.BTCUSDT.price, 12.5);
 });
 
 // Drive the personal watchlist through its real list events and socket callbacks.

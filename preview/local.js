@@ -222,16 +222,15 @@ globalThis.Trial = (() => {
         id = params.get("instrument_id"),
         f = params.get("frame");
       valid(id);
-      const sym = id.toLowerCase();
+      const key = id + ".P", sym = id.toLowerCase();
+      const tradeStream = sym + "@aggTrade", barStream = sym + "@kline_" + f;
       const socket = (this.socket = new WebSocket(
         "wss://fstream.binance.com/market/stream?streams=" +
-          sym +
-          "@aggTrade/" +
-          sym +
-          "@kline_" +
-          f,
+          tradeStream + "/" + barStream,
       ));
-      const lost = () => this.onerror?.();
+      const lost = () => {
+        if (!this.closed) this.onerror?.();
+      };
       const heartbeat = () => {
         clearTimeout(this.timer);
         this.timer = setTimeout(lost, 25000);
@@ -239,23 +238,35 @@ globalThis.Trial = (() => {
       heartbeat();
       socket.onerror = socket.onclose = lost;
       socket.onmessage = (ev) => {
+        if (this.closed) return;
         try {
           const msg = JSON.parse(ev.data),
-            d = msg.data;
+            d = msg.data,
+            now = timeMS();
           if (
             d?.s !== id ||
             !Number.isSafeInteger(d.E) ||
-            Math.abs(timeMS() - d.E) > 15000 ||
-            (d.st != null && +d.st !== 1)
+            now - d.E > 15000 || d.E > now + 5000 ||
+            ("st" in d && d.st !== 1 && d.st !== "1")
           )
             return;
+          const trade = d.e === "aggTrade" && msg.stream === tradeStream;
+          const candle = d.e === "kline" && msg.stream === barStream;
+          if (!trade && !candle) return;
+          // The watchlist may be restored before exchangeInfo arrives.
+          // Only the exchange directory can admit a non-default contract.
+          if (!AtlasPerps.has(key)) {
+            if (AtlasPerps.lookup(key) !== key) return;
+            AtlasPerps.enroll(key);
+          }
+          if (!AtlasPerps.available(key)) return;
           const out = { version: 1 };
-          if (d.e === "aggTrade") {
-            const packet = AtlasPerps.packet(msg, id + ".P");
+          if (trade) {
+            const packet = AtlasPerps.packet(msg, key, now);
             if (
               !packet ||
               packet.kind !== "trade" ||
-              timeMS() - packet.value.t > 15000
+              now - packet.value.t > 15000
             )
               return;
             out.quote = {
@@ -267,27 +278,28 @@ globalThis.Trial = (() => {
             };
             if ((trades.get(id)?.t || 0) > out.quote.t) return;
             trades.set(id, out.quote);
-          } else if (d.e === "kline") {
+          } else {
             const x = d.k;
             if (
               x.s !== id ||
               x.i !== f ||
               x.T + 1 !== AtlasFeed.next(x.t, f) ||
-              x.t > timeMS() + 5000
+              x.t > now + 5000
             )
               return;
-            if (x.x && x.T >= timeMS()) return;
+            if (x.x && x.T >= now) return;
             out.bar = {
               ...AtlasFeed.binanceBar(x.t, x.o, x.h, x.l, x.c, x.v, x.x),
               end: x.T + 1,
             };
-          } else return;
+          }
           heartbeat();
           this.onmessage?.({ data: JSON.stringify(out) });
         } catch {}
       };
     }
     close() {
+      this.closed = true;
       clearTimeout(this.timer);
       this.socket.onclose = this.socket.onerror = this.socket.onmessage = null;
       this.socket.close();
