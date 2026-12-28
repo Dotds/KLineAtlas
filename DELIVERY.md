@@ -1,5 +1,13 @@
 # 烛图交付记录
 
+## 个人工作台 0.10.0-alpha.32 · 盲盘笔记重开与历史核对
+
+[实现与测试](https://github.com/Dotds/KLineAtlas/commit/fb02326fb837289fa1e1829ce6156e1fd6183ebe) · [验收条件](preview/ROADMAP.md) · [两个部署包和校验清单](https://github.com/Dotds/KLineAtlas/commit/cdc83a2ec88395b57b3a1c5323fa5b666d066fcb)
+
+- 2026-12-28 修复在一根 K 线中途进入盲盘，锁定原稿后重开误报历史版本变化的问题。按最近确认收盘取数，重开时跳过旧缓存。兼容旧版 498 根窗口，须与原始截止时间和完整数据摘要一致。原笔记不改写。
+- [五项回归](preview/local.test.mjs)在上一版静态包均失败，修复后通过。覆盖原稿重开、成交量修订、并发读取、旧笔记、收盘确认期和周月边界。检出范围内 174 项 Node、6 项 Python 测试通过，静态包解压复测 160 项通过。隔离测试未连接交易所或正式账户。
+- [静态包](preview/KLineAtlas-Desk.zip) 28 项和[本机包](preview/KLineAtlas-CN.zip) 5 项通过逐文件比对及 [SHA-256 校验](preview/SHA256SUMS)。静态包仅 local.js 变化。无需迁移，可回退至 [alpha.31](https://github.com/Dotds/KLineAtlas/tree/7b6a5bf059db65a90e1b2545917c3af660aac8d8/preview)。
+
 ## 个人工作台 0.10.0-alpha.31 · 个人版 K 线缓存的收盘确认
 
 [实现与测试](https://github.com/Dotds/KLineAtlas/commit/6c0bc2fc70e20a637f754ea84c919258c6c30e65) · [验收条件](preview/ROADMAP.md) · [两个部署包和校验清单](https://github.com/Dotds/KLineAtlas/commit/e2a6d16e1c0dafb3d29d498447ceb2b8ce530098)
