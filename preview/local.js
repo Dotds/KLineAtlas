@@ -86,14 +86,17 @@ globalThis.Trial = (() => {
   const requests = new Map(),
     recent = new Map();
   let blocked = 0;
-  async function request(path, ttl = 500, revalidate = false) {
+  async function request(path, ttl) {
+    return (await requestEntry(path, ttl)).body;
+  }
+  async function requestEntry(path, ttl = 500, revalidate = false) {
     // A review must not compare the original alert with its own cached response.
     // Keep in-flight deduplication and the exchange cooldown even on retry.
     if (revalidate) recent.delete(path);
-    const cached = recent.get(path);
-    if (cached && cached.until > timeMS()) return cached.body;
+    const cached = recent.get(path), started = timeMS();
+    if (cached && cached.started <= started && cached.until > started) return cached;
     if (requests.has(path)) return requests.get(path);
-    if (blocked > timeMS()) fail("币安暂时限制访问，请稍后重试", 503);
+    if (blocked > started) fail("币安暂时限制访问，请稍后重试", 503);
     const job = (async () => {
       try {
         const res = await fetch("https://fapi.binance.com/fapi/v1/" + path, {
@@ -113,9 +116,10 @@ globalThis.Trial = (() => {
           );
         }
         const body = await res.json();
+        const entry = { body, started, until: timeMS() + ttl };
         if (recent.size > 90) recent.delete(recent.keys().next().value);
-        recent.set(path, { body, until: timeMS() + ttl });
-        return body;
+        recent.set(path, entry);
+        return entry;
       } catch (e) {
         if (e.status) throw e;
         fail("无法连接币安合约行情，请检查网络后重试", 503);
@@ -183,7 +187,7 @@ globalThis.Trial = (() => {
     }
     valid(id);
     AtlasFeed.next(0, frame);
-    const raw = await request(
+    const entry = await requestEntry(
       "klines?symbol=" +
         id +
         "&interval=" +
@@ -193,6 +197,7 @@ globalThis.Trial = (() => {
       before ? 90000 : 4000,
       revalidate,
     );
+    const raw = entry.body;
     if (!Array.isArray(raw) || !raw.length) fail("无该时段历史");
     // Binance close times are inclusive. Check both timestamps before
     // excluding a candle, without reading later prices or mutating the cache.
@@ -210,10 +215,17 @@ globalThis.Trial = (() => {
         })
       : raw;
     if (!windowRows.length) fail("无更早的完整柱");
-    const data = AtlasFeed.history(windowRows, frame)
+    const now = timeMS();
+    const data = AtlasFeed.history(windowRows, frame, now)
       .map((r) => ({ ...r, end: AtlasFeed.next(r.t, frame) }));
-    const quality =
-      !before && data.at(-1).end < timeMS() - 15000 ? "stale" : "ok";
+    // Match AtlasFeed.history's one-second grace. A slow response or cache
+    // hit cannot turn an earlier observation into proof of a final close.
+    const last = data.at(-1), confirmAt = last.end + 1000;
+    if (entry.started < confirmAt) {
+      last.closed = false;
+      entry.until = Math.min(entry.until, confirmAt);
+    }
+    const quality = !before && last.end < now - 15000 ? "stale" : "ok";
     return { bars: data, quality, session: "contract", authz_version: 1 };
   }
   // The next candle can arrive before the previous one's final update.

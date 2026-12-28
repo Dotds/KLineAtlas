@@ -77,6 +77,70 @@ test("trial filters future rows from the original response with no replacement d
   assert.equal(data.bars[0].end, cutoff);
 });
 
+// Each request captures the exchange response before any simulated latency.
+function closeWindow(t, instrument, startOffset) {
+  const end = Date.UTC(2025, 0, 1), width = 900000;
+  const ctx = { end, now: end + startOffset, calls: 0 };
+  t.mock.method(Date, "now", () => ctx.now);
+  t.mock.method(globalThis, "fetch", async () => {
+    const first = ++ctx.calls === 1;
+    const rows = [
+      [end - 2 * width, 10, 12, 9, 11, 25, end - width - 1],
+      [end - width, 10, 12, 9, first ? 10 : 12, first ? 5 : 20, end - 1],
+    ];
+    if (ctx.wait) await ctx.wait;
+    return Response.json(rows);
+  });
+  ctx.live = () => api("bars?instrument_id=" + instrument + "&frame=15m");
+  ctx.replay = () => api("me/replay", { instrument, frame: "15m", cutoff: end });
+  return ctx;
+}
+
+test("a live read refreshes a cached forming candle at the one-second close boundary", async t => {
+  const ctx = closeWindow(t, "ETHUSDT", -100);
+  const initial = (await ctx.live()).bars.at(-1);
+  assert.equal(initial.closed, false);
+  ctx.now = ctx.end + 999;
+  assert.equal((await ctx.live()).bars.at(-1).closed, false);
+  assert.equal(ctx.calls, 1);
+  ctx.now++;
+  const [a, b] = await Promise.all([ctx.live(), ctx.live()]);
+  assert.equal(ctx.calls, 2);
+  assert.deepEqual(a, b);
+  const tail = a.bars.at(-1);
+  assert.deepEqual([tail.closed, tail.c, tail.v], [true, 12, 20]);
+  assert.deepEqual([initial.closed, initial.c, initial.v], [false, 10, 5]);
+});
+
+test("blind replay cannot promote a provisional 90-second history cache to confirmed evidence", async t => {
+  const ctx = closeWindow(t, "XRPUSDT", 500);
+  const partial = await ctx.replay();
+  assert.equal(partial.bars.length, 1);
+  ctx.now = ctx.end + 1000;
+  const final = await ctx.replay();
+  assert.equal(final.cutoff, ctx.end);
+  assert.equal(final.bars.at(-1).c, 12);
+  assert.notEqual(final.digest, partial.digest);
+  ctx.now += 89000;
+  assert.deepEqual(await ctx.replay(), final);
+  assert.equal(ctx.calls, 2);
+});
+
+test("a delayed response shared across a close keeps its original observation time", async t => {
+  const ctx = closeWindow(t, "BNBUSDT", -500);
+  let release;
+  ctx.wait = new Promise(resolve => { release = resolve; });
+  const early = ctx.live();
+  ctx.now = ctx.end + 2000;
+  const late = ctx.live();
+  release();
+  for (const result of await Promise.all([early, late]))
+    assert.equal(result.bars.at(-1).closed, false);
+  assert.equal(ctx.calls, 1);
+  const updated = (await ctx.live()).bars.at(-1);
+  assert.deepEqual([updated.closed, updated.c, ctx.calls], [true, 12, 2]);
+});
+
 const now = 1800000000000;
 const day = {
   symbol: "BTCUSDT",
@@ -706,12 +770,29 @@ test("a new 15m close does not restart the failed 4h window's cooldown", async t
   ctx.advance(ctx.span - 40000); // Start 30 seconds before the next close.
   await ctx.repaint(0);
   ctx.update(null, 107);
-  await ctx.repaint(30000);
+  await ctx.repaint(31000); // The new 15m response is already confirmed.
   assert.deepEqual(ctx.calls, [["1h", end], ["4h", end], ["15m", end + ctx.span]]);
   assert.match(ctx.html, /共振标注已暂停/);
-  await ctx.repaint(30000);
+  await ctx.repaint(29000);
   assert.deepEqual(ctx.calls.slice(3), [["4h", end]]);
   assert.match(ctx.html, /<strong>107<\/strong>/);
+});
+
+test("confluence rechecks a provisional 15m close without delaying the pending 4h retry", async t => {
+  const end = Date.UTC(2025, 1, 10);
+  const ctx = confluencePanel(t, false, end);
+  ctx.advance(ctx.span - 40000);
+  await ctx.repaint(0);
+  ctx.update(null, 107);
+  await ctx.repaint(30000); // The request starts exactly at the new close.
+  const recent = ["15m", end + ctx.span];
+  assert.deepEqual(ctx.calls, [["1h", end], ["4h", end], recent]);
+  assert.match(ctx.html, /共振标注已暂停/);
+  ctx.update(null, 109);
+  await ctx.repaint(30000);
+  assert.deepEqual(ctx.calls.slice(3), [recent, ["4h", end]]);
+  assert.match(ctx.html, /<strong>109<\/strong>/);
+  assert.doesNotMatch(ctx.html, /<strong>107<\/strong>/);
 });
 
 for (const history of [false, true]) {
