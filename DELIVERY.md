@@ -1,5 +1,13 @@
 # 烛图交付记录
 
+## 个人工作台 0.10.0-alpha.34 · 共振订阅限流后恢复
+
+[实现与测试](https://github.com/Dotds/KLineAtlas/commit/8c2651558de34cefb41e3dd43f32a987a56d5723) · [验收条件](preview/ROADMAP.md) · [两个部署包和校验清单](https://github.com/Dotds/KLineAtlas/commit/e83372022f35584c87dba8a0242bbd357c1a5e05)
+
+- 2026-12-29 修复前台轮询遇到本机限流拦截时额外推迟订阅重试的问题。保留交易所指定的截止时间和上次有效基准。满足收盘确认条件后，在等待结束的首次前台轮询重新取数。实际取数失败仍至少等待一分钟。
+- [三项回归](preview/local.test.mjs)在上一版静态包均失败，修复后通过。覆盖 75 秒限流、原跨度单次提醒、复盘与多合约共用限流时间、重新取数失败。检出范围内 181 项 Node、6 项 Python 测试通过，解包复测 167 项通过。两个部署包均逐文件核对并通过 SHA-256 校验。
+- 使用隔离时钟和测试响应，未连接交易所或正式账户环境。回退可使用上一版静态包，无存储迁移。
+
 ## 个人工作台 0.10.0-alpha.33 · 共振复盘限流等待
 
 [实现与测试](https://github.com/Dotds/KLineAtlas/commit/d1fcaf86050a3b5907de300dae7abaced4da336a) · [验收条件](preview/ROADMAP.md) · [两个部署包和校验清单](https://github.com/Dotds/KLineAtlas/commit/40858a7779f4eb137dfc3400387ddf72cd165d94)
