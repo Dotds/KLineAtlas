@@ -77,6 +77,99 @@ test("trial filters future rows from the original response with no replacement d
   assert.equal(data.bars[0].end, cutoff);
 });
 
+// A candle that opens before endTime can occupy the last slot in a full page.
+function replayPage(t, instrument) {
+  const end = Date.UTC(2025, 4, 5, 10, 15), span = 900000;
+  const ctx = { end, span, calls: [], revised: -1, now: end + span };
+  t.mock.method(Date, "now", () => ctx.now);
+  t.mock.method(globalThis, "fetch", async url => {
+    const q = new URL(url).searchParams, limit = Number(q.get("limit"));
+    const until = Number(q.get("endTime"));
+    ctx.calls.push(until);
+    const last = Math.floor(until / span) * span;
+    return Response.json(Array.from({ length: limit }, (_, i) => {
+      const start = last - (limit - i - 1) * span;
+      return [start, 10, 12, 9, 11, i === ctx.revised ? 8 : 7, start + span - 1];
+    }));
+  });
+  ctx.read = (cutoff, digest) => api("me/replay", { instrument, frame: "15m", cutoff, digest });
+  return ctx;
+}
+
+test("a note saved mid-candle reopens at the same close with the same full history", async t => {
+  const ctx = replayPage(t, "BTCUSDT");
+  const first = await ctx.read(ctx.end + 60000);
+  const { id } = await api("me/journal", {
+    instrument: "BTCUSDT", frame: "15m", cursor: first.cutoff, digest: first.digest,
+    observation: "test", against: "test",
+  });
+  const notes = await api("me/journal");
+  const saved = notes.entries.find(n => n.id === id);
+  const reopened = await ctx.read(saved.cursor, saved.digest);
+  assert.equal(first.bars.length, 499);
+  assert.equal(saved.cursor, ctx.end);
+  assert.deepEqual(reopened, first);
+  assert.deepEqual(ctx.calls, [ctx.end - 1, ctx.end - 1]);
+  assert.deepEqual(await api("me/journal"), notes);
+});
+
+test("saved replay rechecks the oldest volume immediately and shares concurrent reads", async t => {
+  const ctx = replayPage(t, "SOLUSDT");
+  const saved = await ctx.read(ctx.end);
+  ctx.revised = 0;
+  const check = () => ctx.read(saved.cutoff, saved.digest);
+  await Promise.all([assert.rejects(check(), /历史版本已变化/), assert.rejects(check(), /历史版本已变化/)]);
+  assert.equal(ctx.calls.length, 2);
+  ctx.revised = -1;
+  assert.deepEqual(await check(), saved);
+});
+
+test("a legacy 498-bar note restores only its exact original rows and rejects a revision", async t => {
+  const ctx = replayPage(t, "DOGEUSDT");
+  const full = await ctx.read(ctx.end);
+  const original = full.bars.slice(1);
+  const digest = async rows => Buffer.from(await crypto.subtle.digest(
+    "SHA-256", new TextEncoder().encode(JSON.stringify(rows)),
+  )).toString("hex");
+  const saved = await digest(original);
+  const restored = await ctx.read(ctx.end, saved);
+  assert.deepEqual(restored, { cutoff: ctx.end, bars: original, digest: saved });
+  await assert.rejects(ctx.read(ctx.end, await digest(original.slice(1))), /历史版本已变化/);
+  ctx.revised = 1;
+  await assert.rejects(ctx.read(ctx.end, saved), /历史版本已变化/);
+});
+
+test("a journal saved during the close grace keeps the previous complete page", async t => {
+  const ctx = replayPage(t, "BNBUSDT");
+  ctx.now = ctx.end + 999;
+  const prior = await ctx.read(ctx.end);
+  assert.equal(prior.bars.length, 499);
+  assert.equal(prior.cutoff, ctx.end - ctx.span);
+  ctx.now++;
+  const next = await ctx.read(ctx.end);
+  assert.equal(next.cutoff, ctx.end);
+  assert.deepEqual(await ctx.read(prior.cutoff, prior.digest), prior);
+  assert.deepEqual(ctx.calls, [prior.cutoff - 1, ctx.end - 1, prior.cutoff - 1]);
+});
+
+test("replay aligns weekly and leap-month requests before fetching", async t => {
+  const calls = [];
+  const week = Date.UTC(2024, 1, 26), month = Date.UTC(2024, 2, 1);
+  t.mock.method(globalThis, "fetch", async url => {
+    const q = new URL(url).searchParams, weekly = q.get("interval") === "1w";
+    calls.push(Number(q.get("endTime")));
+    const start = weekly ? week - 604800000 : Date.UTC(2024, 1, 1);
+    return Response.json([[start, 10, 12, 9, 11, 7, (weekly ? week : month) - 1]]);
+  });
+  for (const [frame, boundary] of [["1w", week], ["1M", month]]) {
+    const result = await api("me/replay", {
+      instrument: "BTCUSDT", frame, cutoff: boundary + 3 * 86400000,
+    });
+    assert.equal(result.cutoff, boundary);
+  }
+  assert.deepEqual(calls, [week - 1, month - 1]);
+});
+
 // Each request captures the exchange response before any simulated latency.
 function closeWindow(t, instrument, startOffset) {
   const end = Date.UTC(2025, 0, 1), width = 900000;
@@ -543,7 +636,7 @@ test("blind replay excludes a straddling month but validates timestamps and in-r
   const jan = Date.UTC(2024, 0, 1), feb = Date.UTC(2024, 1, 1), mar = Date.UTC(2024, 2, 1);
   const rows = [[jan, 2, 3, 1, 2, 0, feb - 1], [feb, null, 3, 1, 2, 1, mar - 1]];
   t.mock.method(globalThis, "fetch", async () => Response.json(rows));
-  const replay = cutoff => api("me/replay", { instrument: "ETHUSDT", frame: "1M", cutoff });
+  const replay = (cutoff, digest) => api("me/replay", { instrument: "ETHUSDT", frame: "1M", cutoff, digest });
   const exact = await replay(feb);
   assert.equal(exact.cutoff, feb);
   assert.equal(exact.bars.length, 1);
@@ -551,7 +644,8 @@ test("blind replay excludes a straddling month but validates timestamps and in-r
   await assert.rejects(replay(mar), /价格/);
   await assert.rejects(replay(jan), /完整柱/);
   rows[1][6] = mar;
-  await assert.rejects(replay(feb + 1), /周期/);
+  // The whole month now shares a boundary. Reopen the note for a fresh read.
+  await assert.rejects(replay(feb, exact.digest), /周期/);
 });
 
 test("an invalid historical cutoff never falls back to a live request", async t => {

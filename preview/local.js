@@ -169,10 +169,23 @@ globalThis.Trial = (() => {
         };
     return now - latest.t > 15000 ? { ...latest, quality: "stale" } : latest;
   }
+  const barLimit = 499, closeGrace = 1000;
   function historyCutoff(ms) {
     if (!Number.isSafeInteger(ms) || ms <= 0 || ms > timeMS())
       fail("请选择有效的历史截止时间");
     return ms;
+  }
+  // Request only complete periods, so an unfinished candle cannot displace
+  // the oldest row when the journal saves the actual close as its cursor.
+  function replayBoundary(frame, cutoff) {
+    const t = Math.min(cutoff, timeMS() - closeGrace);
+    if (frame === "1M") {
+      const date = new Date(t);
+      return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1);
+    }
+    const width = AtlasFeed.next(0, frame);
+    const anchor = frame === "1w" ? Date.UTC(1970, 0, 5) : 0; // Monday UTC
+    return anchor + Math.floor((t - anchor) / width) * width;
   }
   async function bars(id, frame, before, revalidate = false) {
     if (csvs.has(id)) {
@@ -192,7 +205,7 @@ globalThis.Trial = (() => {
         id +
         "&interval=" +
         frame +
-        "&limit=499" +
+        "&limit=" + barLimit +
         (before ? "&endTime=" + (before - 1) : ""),
       before ? 90000 : 4000,
       revalidate,
@@ -220,7 +233,7 @@ globalThis.Trial = (() => {
       .map((r) => ({ ...r, end: AtlasFeed.next(r.t, frame) }));
     // Match AtlasFeed.history's one-second grace. A slow response or cache
     // hit cannot turn an earlier observation into proof of a final close.
-    const last = data.at(-1), confirmAt = last.end + 1000;
+    const last = data.at(-1), confirmAt = last.end + closeGrace;
     if (entry.started < confirmAt) {
       last.closed = false;
       entry.until = Math.min(entry.until, confirmAt);
@@ -457,14 +470,19 @@ globalThis.Trial = (() => {
       }),
     );
   }
-  async function history(id, f, before) {
-    const data = await bars(id, f, before);
+  async function history(id, f, before, revalidate = false) {
+    const data = await bars(id, f, before, revalidate);
     if (data.quality !== "ok") fail("数据过期，暂停解读");
     const rows = data.bars.filter(
       (r) => r.closed && (!before || r.end <= before),
     );
     if (!rows.length) fail("暂无完整历史");
     return rows;
+  }
+  async function replayDigest(rows) {
+    const bytes = new TextEncoder().encode(JSON.stringify(rows));
+    const hash = await crypto.subtle.digest("SHA-256", bytes);
+    return Array.from(new Uint8Array(hash), n => n.toString(16).padStart(2, "0")).join("");
   }
   async function handle(method, url, b, h = {}) {
     const d = read(),
@@ -563,17 +581,24 @@ globalThis.Trial = (() => {
       return entry;
     }
     if (path === "me/replay") {
-      const rows = await history(b.instrument, b.frame, historyCutoff(b.cutoff));
-      const digest = Array.from(
-        new Uint8Array(
-          await crypto.subtle.digest(
-            "SHA-256",
-            new TextEncoder().encode(JSON.stringify(rows)),
-          ),
-        ),
-        (n) => n.toString(16).padStart(2, "0"),
-      ).join("");
-      if (b.digest && digest !== b.digest) fail("历史版本已变化，仅能查看原文");
+      const cutoff = historyCutoff(b.cutoff);
+      const file = csvs.has(b.instrument);
+      const before = file ? cutoff : replayBoundary(b.frame, cutoff);
+      if (before <= 0) fail("暂无完整历史");
+      const rows = await history(b.instrument, b.frame, before, !!b.digest);
+      if (b.digest && rows.at(-1).end !== cutoff)
+        fail("历史版本已变化，仅能查看原文");
+      const digest = await replayDigest(rows);
+      if (b.digest && digest !== b.digest) {
+        // Earlier full pages could contain 498 completed bars plus one
+        // forming bar. Restore exactly those 498 only on an exact match.
+        if (!file && rows.length === barLimit) {
+          const original = rows.slice(1);
+          if (await replayDigest(original) === b.digest)
+            return { bars: original, digest: b.digest, cutoff };
+        }
+        fail("历史版本已变化，仅能查看原文");
+      }
       return { bars: rows, digest, cutoff: rows.at(-1).end };
     }
     if (path === "me/journal") {
