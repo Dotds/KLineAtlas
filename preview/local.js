@@ -86,6 +86,21 @@ globalThis.Trial = (() => {
   const requests = new Map(),
     recent = new Map();
   let blocked = 0;
+  function retryDeadline(res, now) {
+    const value = res.headers?.get("Retry-After")?.trim() || "";
+    if (/^\d+$/.test(value)) {
+      const deadline = now + Number(value) * 1000;
+      return Number.isSafeInteger(deadline) ? deadline : 0;
+    }
+    // Date.parse alone accepts non-HTTP values such as signed numbers.
+    const date = Date.parse(value);
+    return Number.isFinite(date) && new Date(date).toUTCString() === value ? date : 0;
+  }
+  function limited(now, status) {
+    const left = Math.ceil((blocked - now) / 1000);
+    const code = status ? "（" + status + "）" : "";
+    fail("币安暂时限制访问" + code + "，请在 " + left + " 秒后重试", 503);
+  }
   async function request(path, ttl) {
     return (await requestEntry(path, ttl)).body;
   }
@@ -96,7 +111,7 @@ globalThis.Trial = (() => {
     const cached = recent.get(path), started = timeMS();
     if (cached && cached.started <= started && cached.until > started) return cached;
     if (requests.has(path)) return requests.get(path);
-    if (blocked > started) fail("币安暂时限制访问，请稍后重试", 503);
+    if (blocked > started) limited(started);
     const job = (async () => {
       try {
         const res = await fetch("https://fapi.binance.com/fapi/v1/" + path, {
@@ -106,8 +121,15 @@ globalThis.Trial = (() => {
           signal: AbortSignal.timeout(8500),
         });
         if (!res.ok) {
-          if ([418, 429, 403, 451].includes(res.status))
-            blocked = timeMS() + 60000;
+          if ([418, 429, 403, 451].includes(res.status)) {
+            // Concurrent frame requests may finish in any order.
+            const now = timeMS();
+            blocked = Math.max(blocked, now + 60000);
+            if (res.status === 418 || res.status === 429) {
+              blocked = Math.max(blocked, retryDeadline(res, now));
+              limited(now, res.status);
+            }
+          }
           fail(
             [403, 451].includes(res.status)
               ? "当前网络或地区无法访问币安合约行情"

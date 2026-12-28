@@ -1517,3 +1517,71 @@ test("recent saved signals stop at request time and drop responses after action 
   await open("提醒");
   assert.equal(panels.length, 1);
 });
+
+// Each case has a fresh request cache and clock. No exchange traffic.
+function limitedReview() {
+  const start = Date.UTC(2026, 0, 1), pending = [];
+  let now = start;
+  const env = {
+    AtlasInstruments, AtlasFeed, URLSearchParams, AbortSignal,
+    Date: class extends Date { static now() { return now; } },
+    localStorage: { getItem: () => null },
+    fetch: () => new Promise(resolve => pending.push(resolve)),
+  };
+  runInNewContext(readFileSync(new URL("./local.js", import.meta.url), "utf8"), env);
+  const read = (frame = "15m") => env.Trial.handle("GET",
+    "/api/v1/bars?instrument_id=BTCUSDT&frame=" + frame + "&before=" + start,
+    undefined, { "Cache-Control": "no-cache" });
+  return { start, pending, read, at(ms) { now = start + ms; } };
+}
+
+async function checkResume(ctx, ms) {
+  const count = ctx.pending.length;
+  ctx.at(ms - 1);
+  const early = ctx.read("4h");
+  assert.equal(ctx.pending.length, count);
+  await assert.rejects(early, /限制访问.*1 秒/);
+  ctx.at(ms);
+  const both = Promise.all([ctx.read(), ctx.read()]);
+  assert.equal(ctx.pending.length, count + 1);
+  ctx.pending[count](Response.json([[ctx.start - 900000, 2, 3, 1, 2, 5, ctx.start - 1]]));
+  for (const result of await both) assert.equal(result.bars[0].end, ctx.start);
+}
+
+test("review honors Retry-After seconds from receipt across frames", async () => {
+  const ctx = limitedReview(), first = ctx.read();
+  ctx.at(2500);
+  ctx.pending[0](new Response(null, { status: 429, headers: { "Retry-After": "120" } }));
+  await assert.rejects(first, /429.*120 秒/);
+  await checkResume(ctx, 122500);
+});
+
+test("review honors an HTTP-date ban and a late 429 cannot shorten it", async () => {
+  const ctx = limitedReview(), first = ctx.read(), second = ctx.read("1h");
+  const date = new Date(ctx.start + 180000).toUTCString();
+  ctx.pending[0](new Response(null, { status: 418, headers: { "Retry-After": date } }));
+  await assert.rejects(first, { status: 503 });
+  ctx.at(5100);
+  ctx.pending[1](new Response(null, { status: 429, headers: { "Retry-After": "65" } }));
+  await assert.rejects(second, /429.*175 秒/);
+  await checkResume(ctx, 180000);
+});
+
+test("missing, malformed, expired and short limits keep the one-minute floor", async () => {
+  for (const value of [null, "1e5", "-20", "99999999999999999", "12", "Wed, 31 Dec 2025 12:00:00 GMT"]) {
+    const ctx = limitedReview(), first = ctx.read();
+    ctx.pending[0](new Response(null, { status: 429, headers: value ? { "Retry-After": value } : {} }));
+    await assert.rejects(first, { status: 503 });
+    await checkResume(ctx, 60000);
+  }
+});
+
+test("a late regional refusal cannot reset a longer review cooldown", async () => {
+  const ctx = limitedReview(), first = ctx.read(), second = ctx.read("1h");
+  ctx.pending[0](new Response(null, { status: 429, headers: { "Retry-After": "180" } }));
+  await assert.rejects(first, { status: 503 });
+  ctx.at(2000);
+  ctx.pending[1](new Response(null, { status: 451 }));
+  await assert.rejects(second, /地区/);
+  await checkResume(ctx, 180000);
+});
