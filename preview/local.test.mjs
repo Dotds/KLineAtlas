@@ -851,8 +851,8 @@ test("personal stream discards invalid candles and accepts the next valid close"
 });
 
 // Isolate the real discovery, combined stream and quote cache from other tests.
-function personalFeed(extra = []) {
-  const time = 1728000900000, requests = [], sockets = [], heartbeats = [];
+function personalFeed(extra = [], time = 1728000900000) {
+  const requests = [], sockets = [], heartbeats = [];
   const instruments = ["BTC", "LINK", "LTC"].map(baseAsset => ({
     baseAsset, symbol: baseAsset + "USDT", pair: baseAsset + "USDT",
     underlyingType: "COIN", contractType: "PERPETUAL", status: "TRADING",
@@ -860,7 +860,8 @@ function personalFeed(extra = []) {
   }));
   const env = {
     AtlasInstruments, AtlasFeed, URL, URLSearchParams, Response, AbortController,
-    Date: { now: () => time }, location: { href: "https://test.invalid/" },
+    Date: class extends Date { static now() { return time; } },
+    location: { href: "https://test.invalid/" },
     window: {}, document: { addEventListener() {} }, $: () => ({}),
     localStorage: { getItem: () => JSON.stringify({ extra }) },
     TrialMarket: { install() {} }, setInterval() {}, clearTimeout() {},
@@ -876,15 +877,23 @@ function personalFeed(extra = []) {
   runInNewContext(source("../perps.js") + "\n" + source("./local.js"), env);
   const trial = env.Trial;
   trial.install();
-  function open(id) {
-    const feed = new trial.Feed("/live?instrument_id=" + id + "&frame=15m");
+  function open(id, frame = "15m") {
+    const feed = new trial.Feed("/live?instrument_id=" + id + "&frame=" + frame);
     const messages = [], receive = feed.socket.onmessage;
     feed.onmessage = e => messages.push(JSON.parse(e.data));
     const send = (stream, data) => receive({ data: JSON.stringify({ stream, data }) });
     const trade = (patch = {}) => send(id.toLowerCase() + "@aggTrade", {
       e: "aggTrade", s: id, E: time, T: time, a: 1, m: false, p: "12.5", q: "1", ...patch,
     });
-    return { feed, send, trade, messages };
+    const candle = (E, patch = {}) => {
+      const t = patch.t ?? time;
+      send(id.toLowerCase() + "@kline_" + frame, {
+        e: "kline", s: id, E,
+        k: { s: id, i: frame, t, T: AtlasFeed.next(t, frame) - 1,
+          o: 10, h: 14, l: 9, c: 11, v: "10", x: false, ...patch },
+      });
+    };
+    return { feed, send, trade, candle, messages };
   }
   return { open, requests, sockets, heartbeats, time, perps: env.AtlasPerps,
     ready: () => new Promise(resolve => setImmediate(resolve)),
@@ -953,6 +962,82 @@ test("wrong stream, invalid contract type and future events never refresh the ma
   trade({ st: "1" });
   assert.equal(messages.length, 2);
   assert.equal(heartbeats.length, 3);
+});
+
+test("a forming candle never rolls back on stale, duplicate or shrinking updates", () => {
+  const { open, time, heartbeats } = personalFeed();
+  const { candle, messages } = open("BTCUSDT");
+  candle(time + 100);
+  candle(time + 99, { c: 9, v: 12 });
+  candle(time + 100, { c: 10, v: 12 });
+  candle(time + 300, { c: 12, v: "9.9" });
+  candle(time + 400, { c: 12, v: null });
+  // Invalid events must not advance the comparison time or the heartbeat.
+  candle(time + 200, { c: 13, v: "10.5" });
+  assert.deepEqual(messages.map(m => m.bar.c), [11, 13]);
+  assert.equal(heartbeats.length, 3);
+});
+
+test("live candles must match the selected interval and their event time", () => {
+  const { open, time, heartbeats } = personalFeed();
+  const { candle, messages } = open("BTCUSDT");
+  const t = time - 900000;
+  candle(time - 2, { t, x: true }); // Event predates the inclusive close.
+  candle(time - 1); // Event predates the open.
+  candle(time + 200, { t: time + 1 }); // Correct duration, wrong boundary.
+  assert.equal(heartbeats.length, 1);
+  candle(time - 1, { t, x: true });
+  candle(time, { v: 0 });
+  assert.deepEqual(messages.map(m => [m.bar.t, m.bar.closed]), [[t, true], [time, false]]);
+});
+
+test("weekly and monthly updates respect UTC calendar boundaries including leap years", () => {
+  for (const [frame, start, end] of [
+    ["1w", Date.UTC(2024, 1, 26), Date.UTC(2024, 2, 4)],
+    ["1M", Date.UTC(2024, 1, 1), Date.UTC(2024, 2, 1)],
+  ]) {
+    const ctx = personalFeed([], end);
+    const { candle, messages } = ctx.open("BTCUSDT", frame);
+    candle(end - 2, { t: start + 86400000 });
+    candle(end - 1, { t: start + 1 });
+    candle(end, { t: start, x: true });
+    candle(end, { t: end, v: 0 });
+    assert.deepEqual(messages.map(m => m.bar.t), [start, end]);
+    assert.equal(messages[0].bar.end, end);
+    assert.equal(ctx.heartbeats.length, 3);
+  }
+});
+
+test("a late preceding close cannot rewind the new candle or reopen the old one", () => {
+  const { open, time, heartbeats } = personalFeed();
+  const { candle, messages, trade } = open("BTCUSDT");
+  const t = time - 900000;
+  candle(time - 10, { t });
+  candle(time + 80, { v: 1 });
+  candle(time - 5, { t, c: 10 });
+  candle(time, { t, x: true, c: 12 });
+  candle(time, { t, x: true, c: 12 });
+  candle(time + 10, { t, x: false, c: 9 });
+  candle(time + 20, { v: 2, c: 9 });
+  trade();
+  candle(time + 90, { v: 3, c: 13 });
+  assert.deepEqual(messages.map(m => m.bar?.c ?? m.quote.price), [11, 11, 12, 12.5, 13]);
+  assert.equal(heartbeats.length, 6);
+});
+
+test("a same-time final close wins, and a later correction still reaches dispute checks", () => {
+  const { open, time } = personalFeed();
+  const { candle, messages, feed } = open("BTCUSDT");
+  const t = time - 900000;
+  candle(time - 1, { t });
+  candle(time - 1, { t, x: true });
+  candle(time, { t, x: true, c: 12 });
+  candle(time - 1, { t, x: true, c: 11 });
+  assert.deepEqual(messages.map(m => [m.bar.c, m.bar.closed]), [[11, false], [11, true], [12, true]]);
+  feed.close();
+  const next = open("BTCUSDT");
+  next.candle(time - 1, { t, x: true });
+  assert.equal(next.messages.length, 1);
 });
 
 test("a queued callback from a closed stream cannot replace the active trade or restart timers", async () => {

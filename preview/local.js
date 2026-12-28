@@ -216,6 +216,41 @@ globalThis.Trial = (() => {
       !before && data.at(-1).end < timeMS() - 15000 ? "stale" : "ok";
     return { bars: data, quality, session: "contract", authz_version: 1 };
   }
+  // The next candle can arrive before the previous one's final update.
+  // Keep their event clocks separate and local to this connection.
+  function candleSequence(frame) {
+    let current, previous;
+    function aligned(t, width) {
+      if (frame === "1M") return AtlasFeed.next(t - 1, frame) === t;
+      if (frame === "1w") return t % 86400000 === 0 && new Date(t).getUTCDay() === 1;
+      return t % width === 0;
+    }
+    return (bar, event) => {
+      if (
+        !aligned(bar.t, bar.end - bar.t) ||
+        event < bar.t ||
+        (bar.closed && event < bar.end - 1)
+      ) return false;
+
+      const late = current && bar.t < current.t;
+      if (late && (!bar.closed || bar.end !== current.t)) return false;
+      const prior = late ? previous : current;
+      if (prior?.t === bar.t) {
+        if (event < prior.event || (prior.closed && !bar.closed)) return false;
+        if (event === prior.event && (prior.closed || !bar.closed)) return false;
+        if (!prior.closed && bar.v < prior.v) return false;
+      }
+
+      const next = { t: bar.t, end: bar.end, closed: bar.closed, v: bar.v, event };
+      if (late) previous = next;
+      else {
+        if (current?.t !== bar.t)
+          previous = current?.end === bar.t ? current : undefined;
+        current = next;
+      }
+      return true;
+    };
+  }
   class Feed {
     constructor(url) {
       const params = new URL(url, location.href).searchParams,
@@ -224,6 +259,7 @@ globalThis.Trial = (() => {
       valid(id);
       const key = id + ".P", sym = id.toLowerCase();
       const tradeStream = sym + "@aggTrade", barStream = sym + "@kline_" + f;
+      const acceptCandle = candleSequence(f);
       const socket = (this.socket = new WebSocket(
         "wss://fstream.binance.com/market/stream?streams=" +
           tradeStream + "/" + barStream,
@@ -292,6 +328,7 @@ globalThis.Trial = (() => {
               ...AtlasFeed.binanceBar(x.t, x.o, x.h, x.l, x.c, x.v, x.x),
               end: x.T + 1,
             };
+            if (!acceptCandle(out.bar, d.E)) return;
           }
           heartbeat();
           this.onmessage?.({ data: JSON.stringify(out) });
