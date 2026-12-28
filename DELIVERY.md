@@ -1,5 +1,13 @@
 # 烛图交付记录
 
+## 个人工作台 0.10.0-alpha.29 · 非内置永续合约的主图推送
+
+[实现与测试](https://github.com/Dotds/KLineAtlas/commit/d5a2025b9023b3f0a32813937c09d2214ea3d31a) · [验收条件](preview/ROADMAP.md) · [两个部署包和校验清单](https://github.com/Dotds/KLineAtlas/commit/ff47a9f7002a229e929a05aca9896e2f63711f46)
+
+- 2026-12-28 修复搜索添加的合约能显示 K 线却漏收成交推送的问题。合约通过币安目录核验后，主图沿用原连接接收交易所成交和 K 线。拒绝错误频道、异常合约类型和时间偏差过大的事件。旧连接关闭后，迟到的回调不能再更新报价或重启心跳。
+- [四项回归](preview/local.test.mjs)在上一版静态包均失败，修复后通过。检出范围内 160 项 Node、6 项 Python 测试通过，静态包解压复测 146 项通过。测试使用隔离环境，未连接交易所或正式账户。
+- [静态包](preview/KLineAtlas-Desk.zip) 28 项和[本机包](preview/KLineAtlas-CN.zip) 5 项均通过逐文件比对和 [SHA-256 校验](preview/SHA256SUMS)。静态包仅 local.js 变化。无需迁移，可回退至 [alpha.28](https://github.com/Dotds/KLineAtlas/tree/30cc203995db1706eb59b95aedc458d9cb0cf06e/preview)。
+
 ## 个人工作台 0.10.0-alpha.28 · 共振订阅按合约共用本轮行情
 
 [实现与测试](https://github.com/Dotds/KLineAtlas/commit/d974fad6068e574fe6e5838c929639a652fdf1f2) · [验收条件](preview/ROADMAP.md) · [两个部署包和校验清单](https://github.com/Dotds/KLineAtlas/commit/d43be4fe0348bbb3d118004ab6bbb60d47daada5)
