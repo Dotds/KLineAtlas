@@ -1,5 +1,13 @@
 # 烛图交付记录
 
+## 个人工作台 0.10.0-alpha.30 · 主图 K 线推送顺序
+
+[实现与测试](https://github.com/Dotds/KLineAtlas/commit/954175246f7e6bdecd3f0b5891deaf2b51c0d7bd) · [验收条件](preview/ROADMAP.md) · [两个部署包和校验清单](https://github.com/Dotds/KLineAtlas/commit/766a82bf278e132f1fe23009af9742566d854aa5)
+
+- 2026-12-28 修复迟到的 K 线推送覆盖新量价和重复刷新连接心跳的问题。每条连接只保留当前与上一根柱的核对信息。新柱开始后仍接收上根的有效收盘，成交推送和收盘修订的争议检查保持独立。
+- [五项回归](preview/local.test.mjs)在旧版静态包均失败，修复后通过，覆盖乱序、量倒退、同刻收盘、跨柱和周月边界。检出范围内 165 项 Node、6 项 Python 测试通过，静态包解压复测 151 项通过。隔离测试未连接交易所或正式账户。
+- [静态包](preview/KLineAtlas-Desk.zip) 28 项和[本机包](preview/KLineAtlas-CN.zip) 5 项均通过逐文件比对及 [SHA-256 校验](preview/SHA256SUMS)。静态包仅 local.js 有变动。无需迁移，可回退至 [alpha.29](https://github.com/Dotds/KLineAtlas/tree/93ee6072ba8009af6a87dca36266d5a4b8a8e451/preview)。
+
 ## 个人工作台 0.10.0-alpha.29 · 非内置永续合约的主图推送
 
 [实现与测试](https://github.com/Dotds/KLineAtlas/commit/d5a2025b9023b3f0a32813937c09d2214ea3d31a) · [验收条件](preview/ROADMAP.md) · [两个部署包和校验清单](https://github.com/Dotds/KLineAtlas/commit/ff47a9f7002a229e929a05aca9896e2f63711f46)
