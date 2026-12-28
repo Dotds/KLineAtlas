@@ -1,5 +1,13 @@
 # 烛图交付记录
 
+## 个人工作台 0.10.0-alpha.33 · 共振复盘限流等待
+
+[实现与测试](https://github.com/Dotds/KLineAtlas/commit/d1fcaf86050a3b5907de300dae7abaced4da336a) · [验收条件](preview/ROADMAP.md) · [两个部署包和校验清单](https://github.com/Dotds/KLineAtlas/commit/40858a7779f4eb137dfc3400387ddf72cd165d94)
+
+- 2026-12-29 修复复盘固定等 60 秒后可能过早重试的问题。个人版按可读取的 `Retry-After` 和原有一分钟下限计算等待时间，并发返回取最晚截止时间。重查受限时提示剩余秒数。
+- [四项回归](preview/local.test.mjs)在上一版静态包均失败，修复后通过。覆盖秒数、HTTP 日期、无效或过短的等待时间、并发返回、到期前后及重复请求合并。检出范围内 178 项 Node、6 项 Python 测试通过，静态包解压复测 164 项通过。两个包均已逐文件核对并通过 SHA-256 校验。
+- 使用隔离时钟和测试响应，未向交易所发起限流测试。未改正式账户环境。回退可使用上一版静态包，无存储迁移。
+
 ## 个人工作台 0.10.0-alpha.32 · 盲盘笔记重开与历史核对
 
 [实现与测试](https://github.com/Dotds/KLineAtlas/commit/fb02326fb837289fa1e1829ce6156e1fd6183ebe) · [验收条件](preview/ROADMAP.md) · [两个部署包和校验清单](https://github.com/Dotds/KLineAtlas/commit/cdc83a2ec88395b57b3a1c5323fa5b666d066fcb)
