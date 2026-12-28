@@ -1,5 +1,13 @@
 # 烛图交付记录
 
+## 个人工作台 0.10.0-alpha.31 · 个人版 K 线缓存的收盘确认
+
+[实现与测试](https://github.com/Dotds/KLineAtlas/commit/6c0bc2fc70e20a637f754ea84c919258c6c30e65) · [验收条件](preview/ROADMAP.md) · [两个部署包和校验清单](https://github.com/Dotds/KLineAtlas/commit/e2a6d16e1c0dafb3d29d498447ceb2b8ce530098)
+
+- 2026-12-28 修复收盘前的临时量价因等待响应或缓存重读而被当作最终收盘值的问题。快照按首次请求时间判断末柱，临时缓存最迟在收盘后 1 秒过期。下次按需读取时重新取数，保留并发合并和限流退避。已确认的其他周期不重复读取。
+- [四项新增回归](preview/local.test.mjs)在旧静态包均失败，修复后通过。分别验证主图、盲盘、跨收盘的并发读取和共振面板，另验已确认的 15 分钟窗口复用及 4 小时窗口原定重试。检出范围内 169 项 Node、6 项 Python 测试通过，静态包解压复测 155 项通过。隔离测试未连接交易所或正式账户。
+- [静态包](preview/KLineAtlas-Desk.zip) 28 项、[本机包](preview/KLineAtlas-CN.zip) 5 项均通过逐文件比对及 [SHA-256 校验](preview/SHA256SUMS)。静态包仅 local.js 变化。无需迁移，可回退至 [alpha.30](https://github.com/Dotds/KLineAtlas/tree/6136a2236692291b940338dceba4701b0295a1f0/preview)。
+
 ## 个人工作台 0.10.0-alpha.30 · 主图 K 线推送顺序
 
 [实现与测试](https://github.com/Dotds/KLineAtlas/commit/954175246f7e6bdecd3f0b5891deaf2b51c0d7bd) · [验收条件](preview/ROADMAP.md) · [两个部署包和校验清单](https://github.com/Dotds/KLineAtlas/commit/766a82bf278e132f1fe23009af9742566d854aa5)
