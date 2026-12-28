@@ -99,7 +99,8 @@ globalThis.Trial = (() => {
   function limited(now, status) {
     const left = Math.ceil((blocked - now) / 1000);
     const code = status ? "（" + status + "）" : "";
-    fail("币安暂时限制访问" + code + "，请在 " + left + " 秒后重试", 503);
+    const message = "币安暂时限制访问" + code + "，请在 " + left + " 秒后重试";
+    throw Object.assign(Error(message), { status: 503, retryAt: blocked });
   }
   async function request(path, ttl) {
     return (await requestEntry(path, ttl)).body;
@@ -860,9 +861,11 @@ globalThis.Trial = (() => {
       // Start lazily to preserve the request rate. Share even rejected reads.
       batch.read ??= snapshot(a.instrument, batch.cut, batch.fresh);
       return AtlasSubscription.evaluate(a, old?.base, await batch.read);
-    } catch {
+    } catch (error) {
       if (seq === generation && !S.blind && !document.hidden) {
-        batch.retry ??= timeMS() + 60000;
+        // A local refusal during an existing cooldown isn't another failed
+        // exchange read. Keep the deadline even for newly enabled rules.
+        batch.retry ??= error?.retryAt ?? timeMS() + 60000;
         prior.set(a.id, {
           revision: a.revision,
           base: old?.base,

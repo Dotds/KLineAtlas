@@ -1585,3 +1585,99 @@ test("a late regional refusal cannot reset a longer review cooldown", async () =
   await assert.rejects(second, /地区/);
   await checkResume(ctx, 180000);
 });
+
+// Keep exchange cooldowns and subscription state local to each case.
+async function limitedSubscriptions() {
+  const end = 1728000000000, span = 900000;
+  let saved;
+  const ctx = { end, span, clock: end + 10000, reads: [], error: null };
+  const env = {
+    AtlasInstruments, AtlasFeed, AtlasSubscription, AtlasConfluence,
+    URLSearchParams, AbortSignal, crypto, document: { hidden: false }, S: {},
+    Date: class extends Date { static now() { return ctx.clock; } },
+    localStorage: { getItem: () => saved, setItem: (_, value) => { saved = value; } },
+    async fetch(url) {
+      const q = new URL(url).searchParams, frame = q.get("interval");
+      const stop = Number(q.get("endTime")) + 1, width = AtlasConfluence.spans[frame];
+      ctx.reads.push([q.get("symbol"), frame, stop]);
+      if (ctx.error && frame === "15m") return new Response(null, ctx.error);
+      return Response.json(Array.from({ length: 210 + (stop - end) / width }, (_, i) => {
+        const start = end - (210 - i) * width;
+        const price = i < 210 ? 100 + Math.sin(i * 0.3) * 2 : 112;
+        return [start, price, price + 1, price - 1, price, 10, start + width - 1];
+      }));
+    },
+  };
+  runInNewContext(readFileSync(new URL("./local.js", import.meta.url), "utf8"), env);
+  const api = (path, b) => env.Trial.handle(b ? "POST" : "GET", "/api/v1/" + path, b);
+  ctx.add = (instrument, side) => api("me/alerts", {
+    instrument, side, frame: "15m", mode: "confluence", change: "loss",
+    quiet: [0, 0], zone: "UTC", repeat: false, cooldown: 1,
+  });
+  ctx.poll = async ms => {
+    ctx.clock += ms;
+    await env.Trial.poll();
+    return JSON.parse(JSON.stringify((await api("me/alerts")).rules));
+  };
+  ctx.inbox = async () => (await api("me/inbox")).messages;
+  ctx.review = () => api("bars?instrument_id=ETHUSDT&frame=15m&before=" + end);
+  await ctx.add("BTCUSDT", "h");
+  await ctx.add("BTCUSDT", "l");
+  return ctx;
+}
+
+test("a 75s exchange limit resumes both rules at expiry and delivers the original loss once", async () => {
+  const c = await limitedSubscriptions();
+  await c.poll(0);
+  c.error = { status: 429, headers: { "Retry-After": "75" } };
+  await c.poll(c.span);
+  c.error = null;
+  await c.poll(60000);
+  for (const rule of await c.poll(14999))
+    assert.deepEqual(rule.check, { end: c.end, pending: true });
+  assert.equal(c.reads.length, 6);
+  assert.equal((await c.inbox()).length, 0);
+  const rules = await c.poll(1);
+  assert.equal(c.reads.length, 9);
+  assert.deepEqual(rules.map(r => r.enabled), [false, true]);
+  await c.poll(12000);
+  const mail = await c.inbox();
+  assert.equal(mail.length, 1);
+  assert.equal(mail[0].sample.from, c.end);
+  assert.equal(mail[0].sample.t, c.end + c.span);
+  assert.equal(mail[0].sample.changes[0].kind, "loss");
+});
+
+test("new rules blocked by a review share its deadline across contracts", async () => {
+  const c = await limitedSubscriptions();
+  c.error = { status: 418, headers: { "Retry-After": "90" } };
+  await assert.rejects(c.review(), { status: 503 });
+  c.error = null;
+  await c.poll(45000);
+  await c.add("ETHUSDT", "h");
+  for (const r of await c.poll(44999)) assert.deepEqual(r.check, { pending: true, end: null });
+  assert.equal(c.reads.length, 1);
+  for (const r of await c.poll(1)) assert.deepEqual(r.check, { pending: false, end: c.end });
+  assert.equal(c.reads.length, 7);
+  assert.equal((await c.inbox()).length, 0);
+});
+
+test("review cooldown overlapping a failed subscription does not reset the next genuine failure timer", async () => {
+  const c = await limitedSubscriptions();
+  c.error = { status: 503 };
+  await c.poll(0);
+  c.clock += 20000;
+  c.error = { status: 429, headers: { "Retry-After": "65" } };
+  await assert.rejects(c.review(), { status: 503 });
+  await c.poll(40000);
+  c.error = { status: 503 };
+  await c.poll(24999);
+  assert.equal(c.reads.length, 4);
+  await c.poll(1);
+  assert.equal(c.reads.length, 7);
+  c.error = null;
+  await c.poll(59999);
+  assert.equal(c.reads.length, 7);
+  for (const r of await c.poll(1)) assert.deepEqual(r.check, { pending: false, end: c.end });
+  assert.equal(c.reads.length, 10);
+});
