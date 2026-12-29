@@ -1,5 +1,13 @@
 # 烛图交付记录
 
+## 个人工作台 0.10.0-alpha.38 · 复盘日历与盲盘原稿
+
+[实现与测试](https://github.com/Dotds/KLineAtlas/commit/e76c9fd2f72c8d325812a4600fa83d95903c8881) · [验收条件](preview/ROADMAP.md) · [两个部署包和校验清单](https://github.com/Dotds/KLineAtlas/commit/3d005bca12d1bc9d36dc52e54c7e4b2e0912f5f4)
+
+- 2026-12-29 修复复盘日历连续选择笔记时打开旧回放、原稿保存结果关联到其他回放的问题。锁定前核对末柱和截止时间。缺少版本的笔记保留文字，离开日历后补记或删除的响应不会重新打开日历。
+- [七项回归](preview/local.test.mjs)在上一版静态包均失败，修复后通过。覆盖查询顺序、筛选、锁定、权限缺失、历史未加载、原稿关联及日历关闭。检出范围内 204 项 Node、6 项 Python 测试通过，静态包解压复测 190 项通过。两个部署包均逐文件核对并通过 SHA-256 校验。
+- 共用前端有改动，仅部署个人体验版。隔离测试未连接交易所或正式账户。可用上一版静态包回退，无存储迁移。
+
 ## 个人工作台 0.10.0-alpha.37 · 盲盘揭晓逐区间显示结果
 
 [实现与测试](https://github.com/Dotds/KLineAtlas/commit/f5e403cbe3c3ab427f21cd6d1763a4f879680fef) · [验收条件](preview/ROADMAP.md) · [两个部署包和校验清单](https://github.com/Dotds/KLineAtlas/commit/8168134ddce369db24345c222d78c015d851f434)
