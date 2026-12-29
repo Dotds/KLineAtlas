@@ -1063,35 +1063,55 @@ function saveNote() {
     ],
   );
 }
+// A single candle can confirm several zones. Indices shift when the
+// replay window rolls, so match the original evidence, not the bar alone.
+function replaySignals(pane) {
+  const { rows, result } = pane.display;
+  const last = result.events.findLast(e => AtlasReview.direction(e.kind));
+  if (!last || rows !== pane.rows) return [];
+  return result.events
+    .filter(e => e.t === last.t && AtlasReview.direction(e.kind))
+    .map(e => AtlasReview.evidence(e, rows));
+}
+function revealZones(signals, pane, continuous) {
+  const { rows, result } = pane.display;
+  const entries = rows === pane.rows
+    ? result.events.filter(e => e.t === signals[0].t && AtlasReview.direction(e.kind))
+    : [];
+  const lines = signals.map(signal => {
+    const direction = signal.kind === "up" ? "突破" : "跌破";
+    const label = direction + " " + fmt(signal.low) + "–" + fmt(signal.high) + " · ";
+    const event = entries.find(e => AtlasReview.same(signal, AtlasReview.evidence(e, rows)));
+    if (!event) return label + "原信号待核";
+    const r = AtlasReview.assess(rows, event, continuous);
+    if (r.state === "unknown") return label + "历史待核";
+    const steps = [];
+    if (r.retest)
+      steps.push("第 " + r.retest + " 根" + (signal.kind === "up" ? "回踩守住" : "反抽受阻"));
+    if (r.failure) steps.push("第 " + r.failure + " 根失效");
+    if (r.state === "pending") steps.push("未满窗 " + r.steps.length + "/" + AtlasReview.horizon);
+    if (r.state === "held") steps.push(AtlasReview.horizon + " 根内未失效");
+    return label + steps.join(" · ");
+  });
+  return ["确认于 " + time(signals[0].confirmed) + "，从确认后第一根起算", ...lines];
+}
 async function reveal() {
   if (!S.blind || !first().rows.length || advancingEpoch === S.epoch) return;
   if (!S.blind.note) return saveNote();
   if (!first().display) return tip("请等待图表加载后再揭晓");
   if (!confirm("确认揭晓后续走势？")) return;
-  const last = first().rows.at(-1),
-    event = first().display.result.events.findLast((x) =>
-      ["up", "down"].includes(x.kind),
-    );
+  const signals = replaySignals(first());
   const epoch = S.epoch, ticket = modalID;
   const completed = await advanceReplay(10);
   if (completed == null || epoch !== S.epoch || !S.blind || ticket !== modalID) return;
-  const out = first().display.result.events.filter(
-    (x) =>
-      x.t > last.t &&
-      x.origin != null &&
-      first().rows[x.origin]?.t === event?.t,
-  );
+  const lines = !completed
+    ? ["暂无后续完整柱"]
+    : !signals.length
+      ? ["原时点没有确认突破或跌破"]
+      : revealZones(signals, first(), S.current.provider === "binance");
   panel(
     "揭晓 · 后续收盘 " + completed + "/10",
-    "<p>" +
-      esc(
-        !completed
-          ? "暂无后续完整柱"
-          : !event
-            ? "原时点没有确认突破或跌破"
-            : out.map((x) => x.title).join(" → ") || "未到期或暂无反证",
-      ) +
-      "</p>",
+    lines.map(line => "<p>" + esc(line) + "</p>").join(""),
     [
       [
         "返回实盘",

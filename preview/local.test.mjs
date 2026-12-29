@@ -1774,7 +1774,8 @@ function replayControls(available, frame = "15m", start = Date.UTC(2026, 0, 1)) 
     blind: { cutoff: start, digest: "locked", note: "note" } };
   const ctx = { S, pane, start, now: start + available * 900000 + 1000, requests: [], tips: [], panels: [] };
   const env = {
-    S, first: () => pane, controls() {}, render() {}, modalID: 0, esc: String,
+    S, first: () => pane, controls() {}, render() { ctx.paint?.(); }, modalID: 0, esc: String,
+    AtlasReview, fmt: n => n.toFixed(2), time: String,
     confirm: () => true, tip: msg => ctx.tips.push(msg),
     panel: (title, html) => ctx.panels.push(title + html),
     Date: class extends Date { static now() { return ctx.now; } },
@@ -1783,6 +1784,7 @@ function replayControls(available, frame = "15m", start = Date.UTC(2026, 0, 1)) 
       ctx.requests.push(cutoff);
       if (cutoff > ctx.now) throw Error("future cutoff");
       if (ctx.failure) throw ctx.failure;
+      if (ctx.page) return { cutoff, digest: String(cutoff), bars: ctx.page(cutoff) };
       return ctx.reply ?? { cutoff, digest: String(cutoff), bars: [{ t: cutoff - 1, end: cutoff }] };
     },
   };
@@ -1861,4 +1863,76 @@ test("blind reveal respects a newly opened panel and releases the controls after
   c.failure = null;
   await c.next();
   assert.equal(c.S.blind.cutoff, c.start + 900000);
+});
+
+// Two zones break on the same close. The page rolls by one row on every step.
+function twoZoneReplay(n = 10, down = false) {
+  const c = replayControls(n), span = 900000;
+  const rows = Array.from({ length: 166 }, (_, i) => {
+    const t = c.start + (i - 156) * span;
+    const price = i < 155 ? 100 : i === 155 ? 113 : 107;
+    const high = [65, 75].includes(i) ? 105 : [95, 105].includes(i) ? 110 : price + 1;
+    const close = down ? 200 - price : price;
+    return { t, end: t + span, closed: true, o: close, c: close, v: 10,
+      h: down ? 201 - price : high, l: down ? 200 - high : price - 1 };
+  });
+  c.page = cutoff => rows.filter(r => r.end <= cutoff).slice(-156);
+  c.paint = () => {
+    c.pane.display = { rows: c.pane.rows, result: AtlasEngine.analyse(c.pane.rows, 0.01) };
+  };
+  c.pane.rows = c.page(c.start);
+  c.paint();
+  assert.equal(c.pane.display.result.events.filter(e => AtlasReview.direction(e.kind)).length, 2);
+  c.rows = rows;
+  return c;
+}
+
+for (const down of [false, true]) {
+  test("blind zones keep separate outcomes across rolling " + (down ? "breakdowns" : "breakouts"), async () => {
+    const c = twoZoneReplay(10, down);
+    await c.reveal();
+    const html = c.panels[0], lines = html.split("</p>");
+    const held = lines.find(line => line.includes(down ? "94.36" : "104.36"));
+    const lost = lines.find(line => line.includes(down ? "89.18" : "109.18"));
+    assert.ok(held?.includes("10 根内未失效"));
+    assert.ok(lost?.includes("第 1 根失效"));
+    assert.ok(!held.includes("第 1 根失效") && !lost.includes("10 根内未失效"));
+    assert.equal(c.requests.length, 10);
+  });
+}
+
+test("blind zones never attribute a corrected zone's outcome to the original", async () => {
+  const c = twoZoneReplay();
+  c.rows[95] = { ...c.rows[95], h: 110.25 };
+  await c.reveal();
+  const html = c.panels[0];
+  assert.match(html, /109\.18[^<]*原信号待核/);
+  assert.match(html, /104\.36[^<]*10 根内未失效/);
+  assert.doesNotMatch(html, /第 1 根失效/);
+});
+
+test("blind zones distinguish early failure evidence from a completed window", async () => {
+  const c = twoZoneReplay(3);
+  await c.reveal();
+  assert.match(c.panels[0], /109\.18[^<]*第 1 根失效[^<]*未满窗/);
+  assert.match(c.panels[0], /104\.36[^<]*未满窗/);
+  assert.doesNotMatch(c.panels[0], /10 根内未失效/);
+});
+
+test("blind zones suppress conclusions across a missing Binance candle", async () => {
+  const c = twoZoneReplay();
+  c.rows.splice(130, 1);
+  await c.reveal();
+  assert.match(c.panels[0], /历史待核/);
+  assert.doesNotMatch(c.panels[0], /第 1 根失效|10 根内未失效/);
+});
+
+test("blind zones retain a retest before failure on the tenth close", async () => {
+  const c = twoZoneReplay();
+  c.rows[156] = { ...c.rows[156], l: 105 };
+  c.rows[165] = { ...c.rows[165], c: 103, l: 102 };
+  await c.reveal();
+  assert.match(c.panels[0], /104\.36[^<]*第 1 根回踩守住[^<]*第 10 根失效/);
+  assert.match(c.panels[0], /109\.18[^<]*第 1 根失效/);
+  assert.doesNotMatch(c.panels[0], /10 根内未失效/);
 });
