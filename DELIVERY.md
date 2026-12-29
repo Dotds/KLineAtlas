@@ -1,5 +1,13 @@
 # 烛图交付记录
 
+## 个人工作台 0.10.0-alpha.36 · 盲盘揭晓进度
+
+[实现与测试](https://github.com/Dotds/KLineAtlas/commit/61585dd8083a612640c1caa23d9a4a23aeb7212c) · [验收条件](preview/ROADMAP.md) · [两个部署包和校验清单](https://github.com/Dotds/KLineAtlas/commit/664400f4fdddeb5e97093f3e69224dc51e6b3575)
+
+- 2026-12-29 修复盲盘揭晓在不足 10 根完整柱时请求未来时刻并中断的问题。现在显示实际推进根数，保留已见历史。阻止重复推进，切换或退出后丢弃旧响应。
+- [六项回归](preview/local.test.mjs)在上一版静态包均失败，修复后通过。覆盖最新收盘、月线确认、历史回退、重入、切换和失败重试。检出范围内 191 项 Node、6 项 Python 测试通过，静态包解压复测 177 项通过。两个部署包均逐文件核对并通过 SHA-256 校验。
+- 修改共用前端回放控件，仅更新个人体验版。隔离测试未连接交易所，未部署正式账户服务。回退可重新部署上一版静态包，无存储迁移。
+
 ## 个人工作台 0.10.0-alpha.35 · 成交报价与价格提醒
 
 [实现与测试](https://github.com/Dotds/KLineAtlas/commit/e4919f6f6c874f839ecd57f4709548474a36a1e3) · [验收条件](preview/ROADMAP.md) · [两个部署包和校验清单](https://github.com/Dotds/KLineAtlas/commit/071dc3774c1db36ecd0a7c609ccad8179805138e)
