@@ -1035,8 +1035,13 @@ async function advanceReplay(count = 1) {
   }
 }
 function saveNote() {
-  if (!S.blind.digest) throw Error("尚未加载历史版本");
-  panel(
+  const blind = S.blind, epoch = S.epoch, pane = first();
+  const last = pane?.rows.at(-1);
+  if (!blind?.digest || pane?.status !== "ok" || !last?.closed || last.end !== blind.cutoff)
+    throw Error("尚未核对历史版本，请等待回放加载完成");
+  const current = () => !S.locked && S.epoch === epoch && S.blind === blind &&
+    first() === pane && modalID === ticket;
+  const ticket = panel(
     "锁定当时判断",
     "<p>" +
       time(S.blind.cutoff) +
@@ -1045,16 +1050,18 @@ function saveNote() {
       [
         "锁定原稿",
         async () => {
+          if (!current()) return;
           const d = await api("me/journal", {
             instrument: S.current.id,
-            frame: first().frame,
-            cursor: S.blind.cutoff,
-            digest: S.blind.digest,
+            frame: pane.frame,
+            cursor: blind.cutoff,
+            digest: blind.digest,
             tag: $("tag").value,
             observation: $("thought").value,
             against: $("against").value,
           });
-          S.blind.note = d.id;
+          if (!current()) return;
+          blind.note = d.id;
           closePanel();
           tip("已锁定原稿");
         },
@@ -1127,8 +1134,8 @@ async function notesPanel() {
   const ticket = ++modalID,
     epoch = S.epoch;
   const { entries } = await api("me/journal");
-  if (ticket !== modalID || epoch !== S.epoch) return;
-  panel(
+  if (ticket !== modalID || epoch !== S.epoch || S.locked) return;
+  const calendar = panel(
     "复盘日历",
     '<div class="row"><input id="date" type="date"><input id="word" placeholder="品种或标签"></div><div id="notes"></div>',
     [
@@ -1154,7 +1161,10 @@ async function notesPanel() {
       ],
     ],
   );
+  const current = () => !S.locked && calendar === modalID && epoch === S.epoch;
+  let selection = 0;
   function show() {
+    selection++;
     $("notes").replaceChildren();
     const filtered = entries.filter(
       (n) =>
@@ -1172,7 +1182,7 @@ async function notesPanel() {
         " · " +
         esc(n.instrument) +
         " · " +
-        n.frame +
+        esc(n.frame) +
         "</b><p>" +
         time(n.at) +
         " · 截止 " +
@@ -1185,15 +1195,23 @@ async function notesPanel() {
         n.updates
           .map((u) => "<p>补记 " + time(u.at) + " · " + esc(u.text) + "</p>")
           .join("");
-      if (n.available)
+      if (n.available && n.digest)
         row.append(
           btn("恢复回放", async () => {
-            const item =
-              all().find((x) => x.id === n.instrument) ||
-              (
-                await api("instruments?" + query({ q: n.instrument }))
-              ).items.find((x) => x.id === n.instrument);
-            if (!item) throw Error("未能确认原品种，保留文字");
+            const request = ++selection;
+            let item = all().find((x) => x.id === n.instrument);
+            if (!item) {
+              try {
+                const data = await api("instruments?" + query({ q: n.instrument }));
+                item = data.items.find((x) => x.id === n.instrument);
+              } catch (error) {
+                if (current() && request === selection) throw error;
+                return;
+              }
+            }
+            if (!current() || request !== selection) return;
+            if (!item || item.available === false || (item.actions && !item.actions.includes("bars")))
+              throw Error("未能确认原品种或历史权限，保留文字");
             closePanel();
             await openSymbol(
               {
@@ -1207,26 +1225,28 @@ async function notesPanel() {
             );
           }),
         );
-      else row.append("暂无历史权限，仅可查看文字");
+      else row.append(n.available ? "缺少历史版本，仅可查看文字" : "暂无历史权限，仅可查看文字");
       row.append(
         btn("补记", async () => {
           const text = prompt("补充复盘");
           if (text) {
+            const request = ++selection;
             await api(
               "me/journal",
               { id: n.id, text },
               "POST",
               rev(n.revision),
             );
-            await notesPanel();
+            if (current() && request === selection) await notesPanel();
           }
         }),
         btn(
           "删除",
           async () => {
             if (confirm("删除此笔记及其全部补记？")) {
+              const request = ++selection;
               await api("me/journal", { id: n.id }, "DELETE", rev(n.revision));
-              await notesPanel();
+              if (current() && request === selection) await notesPanel();
             }
           },
           "danger",

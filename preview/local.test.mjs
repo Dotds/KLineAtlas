@@ -1936,3 +1936,136 @@ test("blind zones retain a retest before failure on the tenth close", async () =
   assert.match(c.panels[0], /109\.18[^<]*第 1 根失效/);
   assert.doesNotMatch(c.panels[0], /10 根内未失效/);
 });
+
+// Exercise the journal actions with independently controlled response order.
+function journalControls() {
+  const source = readFileSync(new URL("../service/atlas_service/static/panels.js", import.meta.url), "utf8");
+  const entries = ["BTCUSDT", "ETHUSDT"].map((instrument, i) => ({
+    id: i + 1, instrument, frame: "15m", cursor: 1000, digest: "saved" + i,
+    updates: [], available: true, revision: 1, tag: "", at: 1000,
+  }));
+  const S = { epoch: 1, current: { id: "BTCUSDT" }, blind: { cutoff: 1000, digest: "saved0" } };
+  const pane = { rows: [{ end: 1000, closed: true }], frame: "15m", status: "ok" };
+  const calls = [], opened = [], cards = [], titles = [];
+  const fields = { notes: { replaceChildren() { cards.length = 0; }, append(row) { cards.push(row); } } };
+  const ctx = { S, pane, entries, calls, opened, titles, cards, fields, closed: 0 };
+  const env = {
+    S, first: () => pane, modalID: 0, esc: String, time: String, localDate: String,
+    btn: (label, action) => ({ label, action }), can: () => false, all: () => [],
+    query: q => q.q, rev: String, tip() {}, prompt: () => "补充", confirm: () => true,
+    $: k => fields[k] ??= { value: "" },
+    document: { createElement: () => ({ actions: {}, append(...buttons) {
+      for (const button of buttons) if (button.label) this.actions[button.label] = button.action;
+    } }) },
+    panel(title, html, buttons) {
+      titles.push(title);
+      ctx.submit = buttons[0]?.[1];
+      return ++env.modalID;
+    },
+    closePanel() { ctx.closed++; env.modalID++; },
+    openSymbol(...args) { opened.push(args); S.epoch++; },
+    api(path, body) {
+      if (path === "me/journal" && !body) return Promise.resolve({ entries });
+      return new Promise((resolve, reject) => calls.push({ path, body, resolve, reject }));
+    },
+  };
+  runInNewContext(source.slice(source.indexOf("async function replayAt("),
+    source.indexOf("async function init()")), env);
+  return Object.assign(ctx, { list: env.notesPanel, save: env.saveNote,
+    close: env.closePanel, restore: i => cards[i].actions["恢复回放"]() });
+}
+
+test("journal restore honors the last selection even if its lookup finishes second", async () => {
+  const c = journalControls();
+  await c.list();
+  const old = c.restore(0), latest = c.restore(1);
+  c.calls[0].resolve({ items: [{ id: "BTCUSDT" }] });
+  await old;
+  assert.equal(c.opened.length, 0);
+  c.calls[1].resolve({ items: [{ id: "ETHUSDT" }] });
+  await latest;
+  assert.equal(c.opened.length, 1);
+  assert.equal(c.opened[0][0].id, "ETHUSDT");
+  assert.equal(c.opened[0][3].digest, "saved1");
+  assert.equal(c.closed, 1);
+});
+
+test("journal restore stops after close, filtering, switching or locking", async () => {
+  for (const leave of [c => c.close(), c => c.fields.word.oninput(),
+      c => c.S.epoch++, c => c.S.locked = true]) {
+    const c = journalControls();
+    await c.list();
+    const loading = c.restore(0);
+    leave(c);
+    c.calls[0].resolve({ items: [{ id: "BTCUSDT" }] });
+    await loading;
+    assert.equal(c.opened.length, 0);
+  }
+});
+
+test("journal restore needs historical evidence and an available instrument", async () => {
+  const c = journalControls();
+  delete c.entries[0].digest;
+  await c.list();
+  assert.equal(c.cards[0].actions["恢复回放"], undefined);
+  const loading = c.restore(1);
+  c.calls[0].resolve({ items: [{ id: "ETHUSDT", available: false }] });
+  await assert.rejects(loading, /原品种/);
+  assert.equal(c.opened.length, 0);
+});
+
+test("journal save cannot lock an unloaded or mismatched replay from an existing note", () => {
+  for (const rows of [[], [{ end: 999, closed: true }], [{ end: 1000, closed: false }]]) {
+    const c = journalControls();
+    c.pane.rows = rows;
+    assert.throws(c.save, /历史/);
+    assert.equal(c.titles.length, 0);
+  }
+});
+
+test("journal save response stays with the original replay and panel", async () => {
+  const c = journalControls();
+  c.save();
+  const pending = c.submit();
+  c.S.blind = { cutoff: 2000, digest: "other" };
+  c.S.epoch++;
+  c.calls[0].resolve({ id: 42 });
+  await pending;
+  assert.equal(c.S.blind.note, undefined);
+  assert.equal(c.closed, 0);
+  c.pane.rows = [{ end: 2000, closed: true }];
+  c.save();
+  const valid = c.submit();
+  assert.equal(c.calls[1].body.digest, "other");
+  c.calls[1].resolve({ id: 43 });
+  await valid;
+  assert.equal(c.S.blind.note, 43);
+  assert.equal(c.closed, 1);
+});
+
+test("journal edits do not reopen the calendar after leaving it", async () => {
+  for (const label of ["补记", "删除"]) {
+    const c = journalControls();
+    await c.list();
+    const pending = c.cards[0].actions[label]();
+    c.close();
+    c.calls[0].resolve({});
+    await pending;
+    assert.equal(c.titles.length, 1);
+  }
+});
+
+test("journal restore ignores superseded errors and stops if historical access is gone", async () => {
+  const c = journalControls();
+  await c.list();
+  const old = c.restore(0), latest = c.restore(1);
+  c.calls[0].reject(Error("offline"));
+  await old;
+  c.calls[1].resolve({ items: [{ id: "ETHUSDT", actions: ["quote"] }] });
+  await assert.rejects(latest, /历史权限/);
+  assert.equal(c.closed, 0);
+  assert.equal(c.opened.length, 0);
+  const retry = c.restore(1);
+  c.calls[2].reject(Error("offline"));
+  await assert.rejects(retry, /offline/);
+});
