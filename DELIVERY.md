@@ -1,5 +1,13 @@
 # 烛图交付记录
 
+## 个人工作台 0.10.0-alpha.35 · 成交报价与价格提醒
+
+[实现与测试](https://github.com/Dotds/KLineAtlas/commit/e4919f6f6c874f839ecd57f4709548474a36a1e3) · [验收条件](preview/ROADMAP.md) · [两个部署包和校验清单](https://github.com/Dotds/KLineAtlas/commit/071dc3774c1db36ecd0a7c609ccad8179805138e)
+
+- 2026-12-29 修复成交快照被迟到的推送或旧快照覆盖，以及切换周期重连后同一毫秒的不同报价导致上穿、下穿误报。每个合约在本页内存中保留最新成交，同毫秒保留首条有效值。继续按原成交时间检查 15 秒有效期。
+- [四项回归](preview/local.test.mjs)在上一版静态包均失败，修复后通过。覆盖推送、快照、心跳、两种穿越、重连及单次暂停。检出范围内 185 项 Node、6 项 Python 测试通过，静态包解压复测 171 项通过。两个部署包均逐文件核对并通过 SHA-256 校验。
+- 隔离测试未连接交易所，未改动正式账户环境或持久化数据。回退可重新部署上一版静态包。
+
 ## 个人工作台 0.10.0-alpha.34 · 共振订阅限流后恢复
 
 [实现与测试](https://github.com/Dotds/KLineAtlas/commit/8c2651558de34cefb41e3dd43f32a987a56d5723) · [验收条件](preview/ROADMAP.md) · [两个部署包和校验清单](https://github.com/Dotds/KLineAtlas/commit/e83372022f35584c87dba8a0242bbd357c1a5e05)
