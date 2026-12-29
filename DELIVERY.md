@@ -1,5 +1,13 @@
 # 烛图交付记录
 
+## 个人工作台 0.10.0-alpha.37 · 盲盘揭晓逐区间显示结果
+
+[实现与测试](https://github.com/Dotds/KLineAtlas/commit/f5e403cbe3c3ab427f21cd6d1763a4f879680fef) · [验收条件](preview/ROADMAP.md) · [两个部署包和校验清单](https://github.com/Dotds/KLineAtlas/commit/8168134ddce369db24345c222d78c015d851f434)
+
+- 2026-12-29 修复盲盘揭晓把同一根柱确认的多个区域混在一起的问题。按原始证据逐条核对，列出确认时间、区间、回踩或反抽、首个失效位置及观察进度。历史修订后不能复现原信号时标记待核。
+- [六项回归](preview/local.test.mjs)在上一版静态包均失败，修复后通过。覆盖同刻突破和跌破各两个区域、滚动窗口、历史修订、缺柱、未满窗和第 10 根失效。检出范围内 197 项 Node、6 项 Python 测试通过，静态包解压复测 183 项通过。两个部署包均逐文件核对并通过 SHA-256 校验。
+- 调整共用前端的揭晓面板，仅更新个人体验版。隔离测试未连接交易所，未部署正式账户服务。可用上一版静态包回退，无存储迁移。
+
 ## 个人工作台 0.10.0-alpha.36 · 盲盘揭晓进度
 
 [实现与测试](https://github.com/Dotds/KLineAtlas/commit/61585dd8083a612640c1caa23d9a4a23aeb7212c) · [验收条件](preview/ROADMAP.md) · [两个部署包和校验清单](https://github.com/Dotds/KLineAtlas/commit/664400f4fdddeb5e97093f3e69224dc51e6b3575)
