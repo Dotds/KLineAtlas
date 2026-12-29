@@ -1070,7 +1070,7 @@ function personalFeed(extra = [], time = 1728000900000) {
     };
     return { feed, send, trade, candle, messages };
   }
-  return { open, requests, sockets, heartbeats, time, perps: env.AtlasPerps,
+  return { env, open, requests, sockets, heartbeats, time, perps: env.AtlasPerps,
     ready: () => new Promise(resolve => setImmediate(resolve)),
     get: path => trial.handle("GET", "/api/v1/" + path) };
 }
@@ -1681,3 +1681,87 @@ test("review cooldown overlapping a failed subscription does not reset the next 
   for (const r of await c.poll(1)) assert.deepEqual(r.check, { pending: false, end: c.end });
   assert.equal(c.reads.length, 10);
 });
+
+async function tradeSession() {
+  const ctx = personalFeed();
+  await ctx.ready();
+  let saved;
+  ctx.rest = [];
+  Object.assign(ctx.env, {
+    AbortSignal, crypto, AtlasConfluence, AtlasSubscription, S: {},
+    Date: class extends Date { static now() { return ctx.time; } },
+    localStorage: { getItem: () => saved, setItem: (_, value) => { saved = value; } },
+    fetch: async url => {
+      assert.match(url, /trades\?symbol=BTCUSDT&limit=1$/);
+      ctx.rest.push(url);
+      return Response.json([ctx.row]);
+    },
+  });
+  ctx.quote = async () => (await ctx.get("quotes?instrument_id=BTCUSDT")).quotes.BTCUSDT;
+  return ctx;
+}
+
+test("a late push cannot roll back a snapshot or extend the connection heartbeat", async () => {
+  const c = await tradeSession();
+  c.row = { time: c.time, price: "101" };
+  const { trade, messages } = c.open("BTCUSDT");
+  assert.equal((await c.quote()).price, 101);
+  trade({ T: c.time - 1, p: "98" });
+  trade({ T: c.time, p: "99", a: 2 });
+  assert.equal(messages.length, 0);
+  assert.equal(c.heartbeats.length, 1);
+  assert.equal((await c.quote()).quality, "snapshot");
+  trade({ T: c.time + 1, p: "102", a: 3 });
+  assert.equal((await c.quote()).price, 102);
+  assert.equal(messages.length, 1);
+  assert.equal(c.heartbeats.length, 2);
+  assert.equal(c.rest.length, 1);
+});
+
+test("an older snapshot cannot replace a newer snapshot or renew its freshness", async () => {
+  const c = await tradeSession(), start = c.time;
+  c.row = { price: "101", time: start };
+  await c.quote();
+  c.time += 2501;
+  c.row = { price: "102", time: c.time };
+  assert.equal((await c.quote()).price, 102);
+  c.time += 2501;
+  c.row = { price: "98", time: start };
+  assert.equal((await c.quote()).price, 102);
+  c.time = start + 2501 + 15000;
+  assert.equal((await c.quote()).quality, "snapshot");
+  c.time++;
+  const stale = await c.quote();
+  assert.equal(stale.quality, "stale");
+  assert.equal(stale.t, start + 2501);
+  assert.equal(c.rest.length, 4);
+});
+
+for (const mode of ["up_price", "down_price"]) {
+  test(mode + " ignores same-millisecond reversals before polling even across reconnects", async () => {
+    const c = await tradeSession(), trial = c.env.Trial;
+    const [before, after] = mode === "up_price" ? ["99", "101"] : ["101", "99"];
+    await trial.handle("POST", "/api/v1/me/alerts", {
+      instrument: "BTCUSDT", mode, price: 100, frame: "15m",
+      quiet: [0, 0], zone: "UTC", repeat: false, cooldown: 1,
+    });
+    const first = c.open("BTCUSDT");
+    first.trade({ p: before });
+    await trial.poll();
+    first.trade({ T: c.time + 1, p: before, a: 2 });
+    first.feed.close();
+    const second = c.open("BTCUSDT", "1h");
+    second.trade({ T: c.time + 1, p: after, a: 3 });
+    await trial.poll();
+    assert.equal((await c.get("me/inbox")).messages.length, 0);
+    assert.equal((await c.get("me/alerts")).rules[0].enabled, true);
+    second.trade({ T: c.time + 2, p: after, a: 4 });
+    await trial.poll();
+    await trial.poll();
+    const mail = (await c.get("me/inbox")).messages;
+    assert.equal(mail.length, 1);
+    assert.equal(mail[0].sample.t, c.time + 2);
+    assert.equal((await c.get("me/alerts")).rules[0].enabled, false);
+    assert.equal(c.rest.length, 0);
+  });
+}

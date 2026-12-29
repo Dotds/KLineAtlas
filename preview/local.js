@@ -163,10 +163,19 @@ globalThis.Trial = (() => {
       fail("当前合约不可用");
   }
   const trades = new Map();
+  // One clock per contract across snapshots, live streams and reconnects.
+  // Keep the first observation at a given millisecond, just like price alerts.
+  function rememberTrade(id, next, now) {
+    const last = trades.get(id);
+    if (last && last.t <= now + 5000 && last.t >= next.t) return last;
+    trades.set(id, next);
+    return next;
+  }
   async function quote(id) {
     valid(id);
     const hit = trades.get(id), started = timeMS();
-    if (hit && hit.t <= started + 5000 && started - hit.t < 10000) return hit;
+    if (hit?.quality === "push" && hit.t <= started + 5000 && started - hit.t < 10000)
+      return hit;
     const rows = await request("trades?symbol=" + id + "&limit=1", 2500);
     const raw = Array.isArray(rows) && rows.length === 1 && rows[0];
     const now = timeMS();
@@ -178,18 +187,14 @@ globalThis.Trial = (() => {
       raw.time > now + 5000
     )
       fail("成交价待核对");
-    // A push can arrive while REST is in flight. Compare exchange timestamps,
-    // then age the winner without reviving a cached push on a late response.
-    const push = trades.get(id);
-    const latest = push && push.t >= raw.time && push.t <= now + 5000
-      ? push
-      : {
-          price: Number(raw.price),
-          t: raw.time,
-          clock: "trade",
-          basis: "last",
-          quality: "snapshot",
-        };
+    // A newer push may have arrived while the snapshot was in flight.
+    const latest = rememberTrade(id, {
+      price: Number(raw.price),
+      t: raw.time,
+      clock: "trade",
+      basis: "last",
+      quality: "snapshot",
+    }, now);
     return now - latest.t > 15000 ? { ...latest, quality: "stale" } : latest;
   }
   const barLimit = 499, closeGrace = 1000;
@@ -360,8 +365,7 @@ globalThis.Trial = (() => {
               basis: "last",
               quality: "push",
             };
-            if ((trades.get(id)?.t || 0) > out.quote.t) return;
-            trades.set(id, out.quote);
+            if (rememberTrade(id, out.quote, now) !== out.quote) return;
           } else {
             const x = d.k;
             if (
