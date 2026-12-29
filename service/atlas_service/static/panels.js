@@ -968,25 +968,29 @@ function startReplay() {
     ],
   );
 }
-async function replayAt(cutoff, digest) {
-  const e = S.epoch;
+async function replayAt(cutoff, digest, stepping = false) {
+  const e = S.epoch, blind = S.blind, ticket = modalID;
   const data = await api("me/replay", {
     instrument: S.current.id,
     frame: first().frame,
     cutoff,
     ...(digest ? { digest } : {}),
   });
-  if (S.epoch !== e || !S.blind) return;
-  S.blind = { ...S.blind, digest: data.digest, cutoff: data.cutoff };
+  if (S.epoch !== e || !blind || S.blind !== blind || S.locked) return;
+  if (stepping) {
+    if (ticket !== modalID) return;
+    // An incomplete window must not replace a locked page or move it back.
+    if (!(data.cutoff > blind.cutoff && data.cutoff <= cutoff)) return false;
+  }
+  S.blind = { ...blind, digest: data.digest, cutoff: data.cutoff };
   first().rows = data.bars;
   first().status = "ok";
   S.cursor = null;
   controls();
   render();
+  return true;
 }
-async function advanceReplay() {
-  const at = S.blind.cutoff,
-    f = first().frame;
+function nextReplayEnd(at, f) {
   const d = new Date(at);
   if (f === "1M") d.setUTCMonth(d.getUTCMonth() + 1);
   else
@@ -1004,8 +1008,31 @@ async function advanceReplay() {
         }[f] *
           60000,
     );
-  await replayAt(d.getTime());
-  if (S.blind.cutoff === at) tip("下一时段无完整柱，请重新选定时刻");
+  return d.getTime();
+}
+// Controls are rebuilt after each render, so disabling one button alone
+// cannot prevent a second reveal from starting between steps.
+let advancingEpoch = null;
+async function advanceReplay(count = 1) {
+  const epoch = S.epoch, ticket = modalID;
+  if (advancingEpoch === epoch || !S.blind || !first().rows.length) return;
+  advancingEpoch = epoch;
+  try {
+    const grace = S.current.provider === "binance" ? 1000 : 0;
+    let completed = 0;
+    while (completed < count) {
+      const next = nextReplayEnd(S.blind.cutoff, first().frame);
+      if (next + grace > Date.now()) break;
+      const moved = await replayAt(next, undefined, true);
+      if (moved == null || epoch !== S.epoch || !S.blind || ticket !== modalID) return;
+      if (!moved) break;
+      completed++;
+    }
+    if (count === 1 && !completed) tip("下一时段暂无完整柱");
+    return completed;
+  } finally {
+    if (advancingEpoch === epoch) advancingEpoch = null;
+  }
 }
 function saveNote() {
   if (!S.blind.digest) throw Error("尚未加载历史版本");
@@ -1037,17 +1064,17 @@ function saveNote() {
   );
 }
 async function reveal() {
+  if (!S.blind || !first().rows.length || advancingEpoch === S.epoch) return;
   if (!S.blind.note) return saveNote();
+  if (!first().display) return tip("请等待图表加载后再揭晓");
   if (!confirm("确认揭晓后续走势？")) return;
   const last = first().rows.at(-1),
     event = first().display.result.events.findLast((x) =>
       ["up", "down"].includes(x.kind),
     );
-  for (let i = 0; i < 10; i++) {
-    const prev = S.blind.cutoff;
-    await advanceReplay();
-    if (S.blind.cutoff === prev) break;
-  }
+  const epoch = S.epoch, ticket = modalID;
+  const completed = await advanceReplay(10);
+  if (completed == null || epoch !== S.epoch || !S.blind || ticket !== modalID) return;
   const out = first().display.result.events.filter(
     (x) =>
       x.t > last.t &&
@@ -1055,12 +1082,14 @@ async function reveal() {
       first().rows[x.origin]?.t === event?.t,
   );
   panel(
-    "揭晓 · 后续收盘",
+    "揭晓 · 后续收盘 " + completed + "/10",
     "<p>" +
       esc(
-        !event
-          ? "原时点没有确认突破或跌破"
-          : out.map((x) => x.title).join(" → ") || "未到期或暂无反证",
+        !completed
+          ? "暂无后续完整柱"
+          : !event
+            ? "原时点没有确认突破或跌破"
+            : out.map((x) => x.title).join(" → ") || "未到期或暂无反证",
       ) +
       "</p>",
     [

@@ -1765,3 +1765,100 @@ for (const mode of ["up_price", "down_price"]) {
     assert.equal(c.rest.length, 0);
   });
 }
+
+// Exercise the actual blind replay controls with a fixed exchange clock.
+function replayControls(available, frame = "15m", start = Date.UTC(2026, 0, 1)) {
+  const source = readFileSync(new URL("../service/atlas_service/static/panels.js", import.meta.url), "utf8");
+  const pane = { frame, rows: [{ t: start - 1, end: start }], display: { result: { events: [] } } };
+  const S = { epoch: 1, current: { id: "BTCUSDT", provider: "binance" },
+    blind: { cutoff: start, digest: "locked", note: "note" } };
+  const ctx = { S, pane, start, now: start + available * 900000 + 1000, requests: [], tips: [], panels: [] };
+  const env = {
+    S, first: () => pane, controls() {}, render() {}, modalID: 0, esc: String,
+    confirm: () => true, tip: msg => ctx.tips.push(msg),
+    panel: (title, html) => ctx.panels.push(title + html),
+    Date: class extends Date { static now() { return ctx.now; } },
+    async api(path, { cutoff }) {
+      assert.equal(path, "me/replay");
+      ctx.requests.push(cutoff);
+      if (cutoff > ctx.now) throw Error("future cutoff");
+      if (ctx.failure) throw ctx.failure;
+      return ctx.reply ?? { cutoff, digest: String(cutoff), bars: [{ t: cutoff - 1, end: cutoff }] };
+    },
+  };
+  runInNewContext(source.slice(source.indexOf("async function replayAt("),
+    source.indexOf("async function notesPanel(")), env);
+  return Object.assign(ctx, { next: env.advanceReplay, reveal: env.reveal, openPanel() { env.modalID++; } });
+}
+
+test("blind reveal stops at the last confirmed close and reports partial or empty windows", async () => {
+  for (const n of [0, 3, 10, 12]) {
+    const c = replayControls(n), count = Math.min(n, 10);
+    await c.reveal();
+    assert.equal(c.requests.length, count);
+    assert.equal(c.S.blind.cutoff, c.start + count * 900000);
+    assert.equal(c.panels.length, 1);
+    assert.ok(c.panels[0].includes(count + "/10"));
+    assert.equal(c.S.blind.note, "note");
+  }
+});
+
+test("blind step waits for Binance confirmation across leap February without refetching the locked page", async () => {
+  const c = replayControls(0, "1M", Date.UTC(2024, 1, 1));
+  const next = Date.UTC(2024, 2, 1);
+  c.now = next + 999;
+  await c.next();
+  assert.equal(c.requests.length, 0);
+  assert.equal(c.S.blind.digest, "locked");
+  assert.equal(c.tips.length, 1);
+  c.now++;
+  await c.next();
+  assert.deepEqual(c.requests, [next]);
+});
+
+test("blind step cannot replace a locked page with an unchanged or earlier close", async () => {
+  for (const offset of [0, -900000]) {
+    const c = replayControls(2), rows = c.pane.rows;
+    c.reply = { cutoff: c.start + offset, digest: "revised", bars: [] };
+    await c.next();
+    assert.equal(c.S.blind.digest, "locked");
+    assert.equal(c.pane.rows, rows);
+    assert.equal(c.tips.length, 1);
+  }
+});
+
+test("blind reveal discards a late step after exit or switching to another replay", async () => {
+  for (const replacement of [null, { cutoff: Date.UTC(2025, 0, 1), digest: "new" }]) {
+    const c = replayControls(12);
+    const pending = c.reveal();
+    c.S.epoch++;
+    c.S.blind = replacement;
+    await pending;
+    assert.equal(c.S.blind, replacement);
+    assert.equal(c.requests.length, 1);
+    assert.equal(c.panels.length, 0);
+  }
+});
+
+test("blind reveal and manual steps cannot run overlapping ten-bar windows", async () => {
+  const c = replayControls(20);
+  await Promise.all([c.reveal(), c.reveal(), c.next()]);
+  assert.equal(c.requests.length, 10);
+  assert.equal(c.panels.length, 1);
+  await c.next();
+  assert.equal(c.S.blind.cutoff, c.start + 11 * 900000);
+});
+
+test("blind reveal respects a newly opened panel and releases the controls after a read failure", async () => {
+  const c = replayControls(2);
+  const pending = c.reveal();
+  c.openPanel();
+  await pending;
+  assert.equal(c.panels.length, 0);
+  assert.equal(c.S.blind.digest, "locked");
+  c.failure = Error("offline");
+  await assert.rejects(c.next(), /offline/);
+  c.failure = null;
+  await c.next();
+  assert.equal(c.S.blind.cutoff, c.start + 900000);
+});
