@@ -1766,6 +1766,53 @@ for (const mode of ["up_price", "down_price"]) {
   });
 }
 
+for (const mode of ["up_price", "down_price"]) {
+  test(mode + " uses a fresh trade received while a failing snapshot was in flight", async () => {
+    const c = await tradeSession(), trial = c.env.Trial;
+    const [before, after] = mode === "up_price" ? ["99", "101"] : ["101", "99"];
+    await trial.handle("POST", "/api/v1/me/alerts", {
+      instrument: "BTCUSDT", mode, price: 100, frame: "15m",
+      quiet: [0, 0], zone: "UTC", repeat: false, cooldown: 1,
+    });
+    const { trade } = c.open("BTCUSDT");
+    trade({ p:before });
+    await trial.poll();
+    c.time += 12000;
+    let finish;
+    c.env.fetch = () => new Promise((resolve, reject) => {
+      finish = mode === "up_price" ? () => resolve(new Response(null, {status:502}))
+        : () => reject(new TypeError("offline"));
+    });
+    const pending = trial.poll();
+    trade({ E:c.time, T:c.time, p:after, a:2 });
+    finish();
+    await pending;
+    await trial.poll();
+    const mail = (await c.get("me/inbox")).messages;
+    assert.equal(mail.length,1);
+    assert.equal(mail[0].sample.t,c.time);
+    assert.equal(mail[0].sample.price,+after);
+    assert.equal((await c.get("me/alerts")).rules[0].enabled,false);
+  });
+}
+
+test("failed trade reads never reuse an old, unrelated or expired push or bypass a refusal", async () => {
+  for (const kind of ["old","other","expired","limited","denied","malformed"]) {
+    const c = await tradeSession(), {trade} = c.open("BTCUSDT");
+    trade();
+    c.time += 12000;
+    let finish;
+    c.env.fetch = () => new Promise(resolve => { finish = resolve; });
+    const pending = c.quote();
+    const send = kind === "other" ? c.open("LTCUSDT").trade : trade;
+    if (kind !== "old") send({ E:c.time, T:c.time, p:"13", a:2 });
+    if (kind === "expired") c.time += 15001;
+    const status = {limited:429, denied:403, malformed:200}[kind] ?? 502;
+    finish(Response.json([], {status}));
+    await assert.rejects(pending, e => e.status === (kind === "malformed" ? 422 : 503));
+  }
+});
+
 // Exercise the actual blind replay controls with a fixed exchange clock.
 function replayControls(available, frame = "15m", start = Date.UTC(2026, 0, 1)) {
   const source = readFileSync(new URL("../service/atlas_service/static/panels.js", import.meta.url), "utf8");

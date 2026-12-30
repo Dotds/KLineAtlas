@@ -1,5 +1,13 @@
 # 烛图交付记录
 
+## 个人工作台 0.10.0-alpha.39 · 实时行情与断线恢复 · 本地候选版
+
+[开发基线 alpha.38](https://github.com/Dotds/KLineAtlas/commit/5bbb6528e97d904630bdf94b7a59f5150c6675c7) · [验收条件](preview/ROADMAP.md) · [体验包](preview/KLineAtlas-Desk.zip) · [本机包](preview/KLineAtlas-CN.zip) · [校验清单](preview/SHA256SUMS)
+
+- 2026-12-29 修复慢快照和重连让币安未收盘 K 线回退的问题。缺少上一根收盘确认时先回补，失败则保留缺口提示。断开时不再把旧成交标成恢复推送。
+- 个人版固定价格提醒在网络或服务端临时故障时，核对等待期间收到的新成交。显式拒绝、限流、无效数据及过期成交仍沿用暂停策略。
+- 回归用例见 [图表与重连](workbench.test.mjs) 和 [个人版价格提醒](preview/local.test.mjs)。运行方法见[个人版说明](preview/README.md)。涉及共用图表前端，未部署正式账户或覆盖线上体验站。无存储迁移，可回退至基线版本的静态包。
+
 ## 个人工作台 0.10.0-alpha.38 · 复盘日历与盲盘原稿
 
 [实现与测试](https://github.com/Dotds/KLineAtlas/commit/e76c9fd2f72c8d325812a4600fa83d95903c8881) · [验收条件](preview/ROADMAP.md) · [两个部署包和校验清单](https://github.com/Dotds/KLineAtlas/commit/3d005bca12d1bc9d36dc52e54c7e4b2e0912f5f4)

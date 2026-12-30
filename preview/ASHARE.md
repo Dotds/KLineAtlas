@@ -1,10 +1,10 @@
 # 在 Mac 上查看沪深行情
 
-适用于个人工作台 0.10.0-alpha.20。仅需本机 Python 3.11 或 3.12 和已获授权的长桥 OpenAPI 凭据。请先在[长桥开发者平台](https://open.longbridge.com/zh-CN/)核对现有权限，客户端权限与 API 权限独立。按[官方说明](https://open.longbridge.com/zh-CN/pricing)，中国大陆以外的 IP 可能收到延迟 15 分钟的数据。程序不会替你开通服务。
+适用于个人工作台 0.10.0-alpha.39。仅需本机 Python 3.11 或 3.12 和已获授权的长桥 OpenAPI 凭据。请先在[长桥开发者平台](https://open.longbridge.com/zh-CN/)核对现有权限，客户端权限与 API 权限独立。按[官方说明](https://open.longbridge.com/zh-CN/pricing)，中国大陆以外的 IP 可能收到延迟 15 分钟的数据。程序不会替你开通服务。
 
 ## 首次使用
 
-1. [下载本机包](https://github.com/Dotds/KLineAtlas/raw/refs/heads/feat/account-workspace/preview/KLineAtlas-CN.zip)，解压到独立文件夹。保留里面的 KLineAtlas-Desk.zip，无需再解压。正式账户版和原有 server.py 均无需启动。
+1. 将本次交付的 `KLineAtlas-CN.zip` 解压到独立文件夹。保留里面的 KLineAtlas-Desk.zip，无需再解压。正式账户版和原有 server.py 均无需启动。
 2. 在 Mac 终端进入该文件夹，逐行执行以下命令。首次安装会从 PyPI 下载项目固定版本的长桥 SDK。
 
 ```sh

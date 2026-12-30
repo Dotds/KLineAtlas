@@ -61,12 +61,19 @@ globalThis.Workbench = (() => {
       rsi: rsi(values, p.rsi),
     };
   }
-  function merge(a, b, step) {
+  function merge(a, b, step, provider) {
     const map = new Map(a.map((r) => [r.t, r]));
     let dispute = false;
     for (const x of b) {
       const prev = map.get(x.t);
       if (prev?.closed && !x.closed) continue;
+      // The live stream and REST have no shared event clock. For a forming
+      // Binance candle, cumulative volume orders updates across reconnects.
+      // Equal volume cannot prove a new trade. Always process final closes.
+      if (
+        provider === "binance" && prev && !x.closed &&
+        Number.isFinite(prev.v) && (!Number.isFinite(x.v) || x.v <= prev.v)
+      ) continue;
       if (prev?.closed && Math.abs(prev.c - x.c) > step + 1e-10) dispute = true;
       map.set(x.t, x);
     }

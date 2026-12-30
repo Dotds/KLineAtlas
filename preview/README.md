@@ -1,10 +1,20 @@
-# 烛图工作台 0.10.0-alpha.38 · 个人体验
+# 烛图工作台 0.10.0-alpha.40 · 个人体验
 
-[需求与后续版本](ROADMAP.md) · [下载静态站点](https://github.com/Dotds/KLineAtlas/raw/refs/heads/feat/account-workspace/preview/KLineAtlas-Desk.zip) · [SHA-256 校验值](SHA256SUMS) · [账户服务](../service/DEPLOY.md)
+[需求与后续版本](ROADMAP.md) · [下载静态站点](KLineAtlas-Desk.zip) · [SHA-256 校验值](SHA256SUMS) · [账户服务](../service/DEPLOY.md)
+
+## 做 T 信号
+
+从导航栏点「做 T」。本机版通过已有的只读连接核对 OKX USDT 永续多仓。静态版仅使用公开行情。详见[页面交互、成本公式及失效规则](T-SIGNALS.md)。
+
+## 断线后怎么看
+
+- 主报价旁的「中断」表示上次成交推送已断开。「缓存」是切回来时保留的最近成交，「快照」来自单次查询。只有当前连接收到有效成交才显示「推送」。请同时看成交时间。末尾的「已核对」指 K 线数据状态。
+- 同一根币安未收盘 K 线以累计成交量判断更新先后。快照较慢或重新连接时，成交量没有增加就保留原柱，确认收盘仍可更新。若前一根缺少收盘确认，图表提示「缺口」，补齐前暂停解读。
+- 固定价格提醒在请求超时、网络出错或服务端 5xx 时，会检查等待期间是否收到同一合约更新的有效成交。没有新成交、成交过期或接口明确拒绝访问时，暂停比较，恢复后重新建立起点。
 
 ## 沪深行情
 
-[本机安装说明](ASHARE.md) · [下载长桥本机包](https://github.com/Dotds/KLineAtlas/raw/refs/heads/feat/account-workspace/preview/KLineAtlas-CN.zip)
+[本机安装说明](ASHARE.md) · [下载长桥本机包](KLineAtlas-CN.zip)
 
 点导航栏的「A 股」。静态页面可选择指数或输入股票代码，生成仅供本机打开的地址。启动本机包后，用已授权的长桥 API 查看分时、分钟和日 K，以及通过校验的结构解读。无凭据时不显示股票报价。静态页面没有长桥凭据输入框，保留币安永续和 CSV。股票本机包与正式账户服务相互独立。
 

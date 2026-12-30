@@ -1,0 +1,6 @@
+#!/bin/sh
+set -eu
+umask 077
+ulimit -c 0
+cd "$(dirname "$0")"
+exec /usr/bin/env -i HOME="$HOME" PATH="$PATH" "$(command -v node)" "$PWD/positions.mjs"

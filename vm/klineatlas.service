@@ -1,0 +1,30 @@
+[Unit]
+Description=KLineAtlas loopback and email monitor
+After=network.target
+[Service]
+Type=simple
+User=klineatlas
+Group=klineatlas
+Environment=HOME=/var/lib/klineatlas
+Environment=PATH=/usr/bin:/bin
+WorkingDirectory=/opt/klineatlas
+ExecStart=/usr/bin/node /opt/klineatlas/service.mjs
+UMask=0077
+NoNewPrivileges=true
+LimitCORE=0
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ReadWritePaths=/var/lib/klineatlas
+ReadOnlyPaths=/var/lib/klineatlas/.config
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+Restart=always
+RestartSec=8
+TimeoutStopSec=70
+[Install]
+WantedBy=multi-user.target

@@ -86,12 +86,17 @@ function gapChart() {
     wipes:0, syncs:0,
   };
   const tips = [];
-  const {load, older} = runInNewContext(plotSource+"\nrender = () => {}; ({load, older})", {
+  const Feed = class { close() {} };
+  const {load, older, connectLive, update, disconnect} = runInNewContext(
+    plotSource+"\nrender = () => {}; ({load, older, connectLive, update, disconnect})", {
     mobile:()=>true,
-    S, util:Workbench, $:()=>events, document:events, window:events,
+    S, util:Workbench, $:()=>events, document:events, window:{...events, EventSource:Feed},
+    EventSource:Feed, Trial:{Feed}, JSON, setTimeout:()=>1, clearTimeout(){},
     dialog:{open:false}, AShare:{active:()=>false}, ResizeObserver:class{observe(){}},
     query:args=>new URLSearchParams(args).toString(),
     async api(path) {
+      if (path.startsWith("quotes?"))
+        return {authz_version:7, quotes:{BTCUSDT:source.quote}, session:"contract"};
       const q = new URLSearchParams(path.split("?")[1]);
       calls.push(q);
       const answer = q.has("before") ? source.repair : source.primary;
@@ -100,8 +105,109 @@ function gapChart() {
     wipe() { source.wipes++; S.epoch++; S.panes=[]; S.current=null; },
     guard:fn=>fn(), sync(){source.syncs++;}, tip:msg=>tips.push(msg),
   });
-  return {pane, S, source, row, calls, older, tips, refresh:()=>load(pane)};
+  function connect() {
+    S.current.actions = ["bars","quote"];
+    connectLive();
+    const feed = S.feed;
+    return bar => feed.onmessage({ data:JSON.stringify({ version:7, bar }) });
+  }
+  return {pane, S, source, row, calls, older, tips, connect, disconnect, update, refresh:()=>load(pane)};
 }
+
+test("polling cannot promote a cached trade to live before the next stream delivers", async () => {
+  for (const reason of ["error", "hidden"]) {
+    const {S, source, row, connect, disconnect, update} = gapChart();
+    source.primary = {bars:[row(60)]};
+    const last = {quality:"push", clock:"trade", price:11, t:Date.now()};
+    source.quote = last;
+    connect();
+    const send = (feed, quote) => feed.onmessage({data:JSON.stringify({version:7,quote})});
+    const old = S.feed;
+    send(old, last);
+    assert.equal(S.quote.quality,"push");
+    if (reason === "error") old.onerror();
+    else disconnect();
+    await update();
+    assert.equal(S.quote.quality,"offline");
+    connect();
+    send(old, {...last,t:last.t+1});
+    assert.equal(S.quote.quality,"offline");
+    source.quote = {...last,quality:"snapshot",t:last.t+2};
+    await update();
+    assert.equal(S.quote.quality,"snapshot");
+    send(S.feed, {...last,t:last.t+3});
+    assert.equal(S.quote.quality,"push");
+  }
+});
+
+test("switching back to a contract labels its cached trade without inventing a new timestamp", async () => {
+  const {S, source, update} = gapChart();
+  S.current.actions.push("quote");
+  source.quote = {quality:"push", clock:"trade", price:11, t:Date.now()};
+  await update();
+  assert.equal(S.quote.quality,"cached");
+  assert.equal(S.quote.price,11);
+  assert.equal(S.quote.t,source.quote.t);
+});
+
+test("a delayed snapshot cannot undo a live bar while still filling history", async () => {
+  const {pane, row, source, refresh, connect} = gapChart();
+  const push = connect();
+  const partial = {...row(180), closed:false, v:55};
+  const newer = {...partial, h:13, c:13, v:80};
+  pane.rows = [row(60), partial];
+  source.primary = {bars:[row(120), partial]};
+  const pending = refresh();
+  push(newer);
+  await pending;
+  assert.deepEqual(pane.rows.map(r=>r.t),[60,120,180]);
+  assert.deepEqual(pane.rows.at(-1),newer);
+  assert.equal(pane.status,"ok");
+  source.primary = {bars:[{...newer, v:82, c:12}]};
+  await refresh();
+  assert.equal(pane.rows.at(-1).c,12);
+});
+
+test("reconnect keeps the forming candle until volume advances or a final arrives", () => {
+  const {pane, row, connect} = gapChart();
+  const current = {...row(120), closed:false, c:11, v:80};
+  connect()(current);
+  const push = connect();
+  for (const v of [55, 80]) {
+    push({...current, c:10, v});
+    assert.deepEqual(pane.rows.at(-1),current);
+  }
+  push({...current, c:9, v:81});
+  assert.equal(pane.rows.at(-1).c,9);
+  const final = {...current, closed:true, c:10, v:81};
+  push(final);
+  push({...current, v:85});
+  assert.deepEqual(pane.rows.at(-1),final);
+  push({...final,c:11});
+  assert.equal(pane.status,"disputed");
+});
+
+test("unfinished interior bars block analysis until confirmed by a valid backfill", async () => {
+  const {pane, row, source, refresh, calls} = gapChart();
+  pane.rows.push({...row(120), closed:false});
+  source.repair = {bars:[row(60)]};
+  await refresh();
+  assert.equal(pane.status,"gap");
+  assert.equal(calls[1].get("before"),"180");
+  source.repair = {bars:[row(120)]};
+  await refresh();
+  assert.equal(pane.status,"ok");
+  assert.equal(pane.rows[1].closed,true);
+});
+
+test("volume ordering is per open Binance candle and leaves other sources unchanged", () => {
+  const bar = {t:60,end:120,o:10,h:11,l:9,c:10,v:8,closed:false};
+  const revision = {...bar,c:9,v:4};
+  assert.equal(merge([bar],[revision],0.1,"binance").rows[0],bar);
+  for (const source of ["csv","longbridge",undefined])
+    assert.equal(merge([bar],[revision],0.1,source).rows[0],revision);
+  assert.equal(merge([bar],[{...revision,t:120,end:180,v:0}],0.1,"binance").rows.length,2);
+});
 
 test("gap repair rechecks the authorization version from the start of the request", async () => {
   for (const changeLocal of [false,true]) {

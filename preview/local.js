@@ -43,8 +43,8 @@ globalThis.Trial = (() => {
   function write(d) {
     localStorage.setItem(key, JSON.stringify(d));
   }
-  const fail = (message, status = 422) => {
-    throw Object.assign(Error(message), { status });
+  const fail = (message, status = 422, transient = false) => {
+    throw Object.assign(Error(message), { status, transient });
   };
   const check = (n, h) => {
     if (h["If-Match"] !== '"' + n + '"') fail("内容已变更，请重新打开", 412);
@@ -136,6 +136,7 @@ globalThis.Trial = (() => {
               ? "当前网络或地区无法访问币安合约行情"
               : "币安暂未返回数据（" + res.status + "）",
             503,
+            res.status >= 500,
           );
         }
         const body = await res.json();
@@ -145,7 +146,8 @@ globalThis.Trial = (() => {
         return entry;
       } catch (e) {
         if (e.status) throw e;
-        fail("无法连接币安合约行情，请检查网络后重试", 503);
+        fail("无法连接币安合约行情，请检查网络后重试", 503,
+          ["TypeError", "TimeoutError"].includes(e.name));
       }
     })();
     requests.set(path, job);
@@ -176,7 +178,19 @@ globalThis.Trial = (() => {
     const hit = trades.get(id), started = timeMS();
     if (hit?.quality === "push" && hit.t <= started + 5000 && started - hit.t < 10000)
       return hit;
-    const rows = await request("trades?symbol=" + id + "&limit=1", 2500);
+    let rows;
+    try {
+      rows = await request("trades?symbol=" + id + "&limit=1", 2500);
+    } catch (error) {
+      // A transport failure must not erase a crossing already observed on
+      // the live stream. Never recycle the pre-request sample or a refusal.
+      const live = trades.get(id), now = timeMS();
+      if (
+        error.transient && live?.quality === "push" &&
+        live.t > (hit?.t ?? 0) && live.t <= now + 5000 && now - live.t <= 15000
+      ) return live;
+      throw error;
+    }
     const raw = Array.isArray(rows) && rows.length === 1 && rows[0];
     const now = timeMS();
     if (
@@ -1028,7 +1042,7 @@ globalThis.Trial = (() => {
   }
   function profile() {
     panel(
-      "个人体验 · 0.10.0-alpha.9",
+      "个人体验 · 0.10.0-alpha.40",
       '<div class="card tint"><strong>仅保存在这台设备</strong><p>自选、画线、提醒和笔记保存在当前浏览器。没有连接多人账户服务。清理站点数据会移除本机记录。</p></div><p>BTC、黄金和美股相关代码对应币安 USDT 永续合约。无法连接时保留空图，不替换行情。前台提醒依赖网络和当前页面。</p><p>按 ↑ ↓ 切换筛选后的自选。涨跌幅来自合约 24 小时统计，更新时点可能与最新成交不同。鼠标停在榜单上时先固定顺序。</p><p>点「解读」查看关键位，回到「最新」可预填提醒。先核对触发价，再点保存。盲盘期间会暂停行情与提醒。</p><p>用「信号复盘」按区域核查突破、跌破。选择「回看确认」，拖动进度条逐根检查。只统计完整的 10 根收盘柱。</p><p>打开「多周期共振」，对照 15 分钟、1 小时、4 小时的支撑和压力。点价格区间可看两个触点。三周期数据不齐时暂停标注，CSV 与盲盘不参与。</p><p>「共振雷达」可扫描整个自选组，按收盘对比变化。前台跟踪在关闭面板后停止。展开某一行可核对来源、查看 K 线或预填价格提醒。</p><p>点「订阅共振」并保存后，可关闭雷达继续前台核对。切到后台、进入盲盘或刷新后，恢复时从新基准开始。到「提醒」展开站内消息，点「共振复盘」对照变化前后的历史 K 线、周期和触点。点「重新核对」可刷新历史，检查新消息发出后有无修订。</p>',
       [
         ["导入 CSV", importFile],

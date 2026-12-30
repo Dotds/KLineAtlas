@@ -1,6 +1,16 @@
 # 烛图 · KLineAtlas
 
-**看盘工作台 0.10.0-alpha.6 · 个人体验**　[下载独立部署包](https://github.com/Dotds/KLineAtlas/raw/refs/heads/feat/account-workspace/preview/KLineAtlas-Desk.zip) · [快速启动与数据口径](preview/README.md) · [本轮需求及后续迭代](preview/ROADMAP.md)
+**烛图 0.10.0-alpha.41**　[只读持仓与做 T](okx/README.md) · [虚拟机部署和邮件](vm/README.md) · [信号规则](preview/T-SIGNALS.md)
+
+| 使用方式 | 功能 | 入口 |
+| --- | --- | --- |
+| 静态工作台 | 公开行情、复盘、前台提醒，无账户访问 | [启动指南](preview/README.md) |
+| 本机只读版 | OKX USDT 永续多仓，收盘后观察减仓和接回条件 | [安装依赖](okx/README.md) 后运行 `preview/启动烛图做T.command` |
+| Linux 虚拟机版 | 后台监测、记录持久化、QQ 邮箱投递及状态查询 | `python3.12 vm/package-release.py` 生成 [安装包](vm/README.md) |
+
+只读版和虚拟机版均不下单。请将密钥、授权码、私人数据和部署状态保存在仓库外。首次运行请分别核对行情时间、持仓同步和投递状态。旧版浏览器本地规则需要在虚拟机页面重新设置。
+
+**看盘工作台 0.10.0-alpha.40 · 个人体验**　[下载独立部署包](https://github.com/Dotds/KLineAtlas/raw/refs/heads/main/preview/KLineAtlas-Desk.zip) · [快速启动与数据口径](preview/README.md) · [本轮需求及后续迭代](preview/ROADMAP.md)
 
 新增[共振订阅与站内消息](preview/README.md#共振订阅与站内消息)。展开雷达中的币安永续合约，点「订阅共振」，选区域和变化条件后保存。每次 15 分钟收盘后对照 15 分钟、1 小时和 4 小时，首次只记录基准。点「提醒」可看变化前后的周期、确认时刻和原始触点。个人体验仅前台运行，账户版需要独立部署提醒进程。
 
@@ -20,11 +30,11 @@
 
 **v0.7.0-alpha.1**　轻量的多市场 K 线分析与回放工具。点击一个突破，看清它在哪根柱得到确认、量能如何、何时失效。图表、计算与本地导入均在浏览器完成，无前端依赖。
 
-[直接下载单文件 HTML](https://github.com/Dotds/KLineAtlas/raw/refs/heads/feat/account-workspace/KLineAtlas.html) · [静态网站 ZIP](https://github.com/Dotds/KLineAtlas/raw/refs/heads/feat/account-workspace/KLineAtlas-web.zip) · [完整交付记录](DELIVERY.md) · [产品需求 PDF](KLineAtlas-PRD-v0.1.pdf) · [MIT](LICENSE)
+[直接下载单文件 HTML](https://github.com/Dotds/KLineAtlas/raw/refs/heads/main/KLineAtlas.html) · [静态网站 ZIP](https://github.com/Dotds/KLineAtlas/raw/refs/heads/main/KLineAtlas-web.zip) · [完整交付记录](DELIVERY.md) · [产品需求 PDF](KLineAtlas-PRD-v0.1.pdf) · [MIT](LICENSE)
 
 ## 产品规划与接手
 
-[产品规划 PDF](product/KLineAtlas-Plan.pdf) · [十二版产品路线图](product/README.md) · [下载产品交接包](https://github.com/Dotds/KLineAtlas/raw/refs/heads/feat/account-workspace/product/KLineAtlas-Handoff.zip) · [最初能力盘点](product/BASELINE.md) · [角色与个人数据隔离设计](product/ACCESS.md)
+[产品规划 PDF](product/KLineAtlas-Plan.pdf) · [十二版产品路线图](product/README.md) · [下载产品交接包](https://github.com/Dotds/KLineAtlas/raw/refs/heads/main/product/KLineAtlas-Handoff.zip) · [最初能力盘点](product/BASELINE.md) · [角色与个人数据隔离设计](product/ACCESS.md)
 
 个人版保存在当前浏览器。账户版从空自选开始，导入只在本人勾选并确认后执行。股票与永续合约使用不同来源及许可。
 
@@ -96,3 +106,14 @@ python3 build.py --check
 ## 项目维护
 
 [部署与回滚](RUNBOOK.md) · [版本记录](CHANGELOG.md) · [贡献说明](CONTRIBUTING.md) · [自动化检查](https://github.com/Dotds/KLineAtlas/actions) · [需求正文](PRD.md) · [可编辑设计源](design-source-v0.1.zip)
+
+## 统一版回归测试
+
+在全新工作副本中使用 Node.js 22.12 以上、Python 3.12、OpenSSL 3 和 Bash 运行。无需真实账户、邮箱凭据或持仓。macOS 还会测试隐藏输入及取消配置。
+
+```sh
+npm ci --prefix okx --ignore-scripts --no-audit --no-fund
+bash scripts/verify-release.sh
+```
+
+如果本机已安装 Chrome 且 Node 能加载 Playwright，追加 `--browser` 可覆盖本机做 T 和虚拟机邮件版的浏览器交互。账户版 PostgreSQL 和镜像验收由原有 GitHub Actions 单独运行。

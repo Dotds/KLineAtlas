@@ -20,7 +20,7 @@ for name in [
     copyfile(root / name, out / name)
 for name in ["tools.js", "desk.css", "review.js", "review-ui.js", "confluence.js", "confluence-ui.js", "radar.js", "radar-ui.js", "subscription.js", "subscription-ui.js", "subscription-review.js"]:
     copyfile(src / name, out / name)
-for name in ["local.js", "market.js", "ashare.js", "trial.css", "layout.js", "layout.css"]:
+for name in ["local.js", "market.js", "ashare.js", "trial.css", "layout.js", "layout.css", "t.html", "t.css", "t-ui.js", "t-engine.js", "t-market.js", "t-chart.js"]:
     copyfile(root / "preview" / name, out / name)
 
 
@@ -110,7 +110,7 @@ patch(
 patch(
     "plot.js",
     [
-        ('normal && ["筛选", scanPanel]', 'normal && ["A 股", AShare.open], normal && ["筛选", scanPanel]'),
+        ('normal && ["筛选", scanPanel]', 'normal && ["做 T", () => window.open("./t.html", "_blank", "noopener")], normal && ["A 股", AShare.open], normal && ["筛选", scanPanel]'),
         ('$("info").textContent = [\n      time(r.t),', 'AtlasLayout.barInfo([\n      time(r.t),'),
         ('].join("  ");\n    if (!derived)', ']);\n    if (!derived)'),
         ("  S.cursorEnd = t == null ? null : (end ?? null);",

@@ -239,3 +239,5 @@ aside,section {border:1px solid var(--line);border-radius:12px}
   .inspectQuote>div {gap:1px 5px}
 }
 #plots {user-select:none;-webkit-user-select:none}
+
+@media(max-width:380px){nav{overflow-x:auto;justify-content:flex-start}nav button{min-width:40px}}

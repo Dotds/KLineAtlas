@@ -10,3 +10,21 @@ node_modules/
 *.csv
 !example.csv
 *.log
+
+# Read-only desktop and VM runtime state
+/preview/dist/
+/vm/app/web/
+/vm/*.zip
+.work/
+.okx/
+config.toml
+okx.json
+mail.json
+state.json
+recipient
+payload.b64
+transport.crt
+*.sqlite*
+*.env
+*.p12
+*.pfx

@@ -15,6 +15,7 @@ const qualities = {
   push: "推送",
   stale: "过期",
   snapshot: "快照",
+  cached: "缓存",
   gap: "缺口",
   disputed: "数据争议",
   delayed: "固定延迟",
@@ -189,6 +190,11 @@ function latest() {
   S.offset = null;
   render();
 }
+// A continuous timestamp sequence is insufficient if the previous candle's
+// final update was lost. Backfill up to the first unverified boundary.
+function firstGap(rows) {
+  return rows.findIndex((r, i) => i > 0 && (!rows[i - 1].closed || rows[i - 1].end !== r.t));
+}
 async function load(p, earlier = false) {
   const epoch = S.epoch,
     version = S.version,
@@ -230,44 +236,37 @@ async function load(p, earlier = false) {
         Number.isSafeInteger(r.end) && r.t < r.end && r.end <= queryArgs.before,
     );
     if (earlier && !bars.length) return;
-    const merged = util.merge(p.rows, bars, S.current.step);
-    const gaps =
-      S.current.provider === "binance" &&
-      merged.rows.some((x, i, a) => i && a[i - 1].end !== x.t);
+    const { step, provider } = S.current;
+    const merged = util.merge(p.rows, bars, step, provider);
+    const gap = provider === "binance" ? firstGap(merged.rows) : -1;
     p.rows = merged.rows;
     p.status = merged.dispute
       ? "disputed"
-      : gaps
+      : gap > 0
         ? "gap"
         : (data.quality ?? "unknown");
     p.session = data.session;
-    if (p.status === "gap" && !earlier && data.quality === "ok") {
-      const i = p.rows.findIndex((x, i, a) => i && a[i - 1].end !== x.t);
-      if (i > 0) {
-        const before = p.rows[i].t;
-        const back = await api("bars?" + query({ ...queryArgs, before }));
-        if (
-          !accept(back) ||
-          p.status !== "gap" ||
-          back.quality !== "ok" ||
-          !Array.isArray(back.bars) ||
-          back.bars.some((r) =>
-            r?.closed !== true ||
-            !Number.isSafeInteger(r.t) ||
-            !Number.isSafeInteger(r.end) ||
-            r.t >= r.end ||
-            r.end > before
-          )
+    if (gap > 0 && !merged.dispute && !earlier && data.quality === "ok") {
+      const before = p.rows[gap].t;
+      const back = await api("bars?" + query({ ...queryArgs, before }));
+      if (
+        !accept(back) ||
+        p.status !== "gap" ||
+        back.quality !== "ok" ||
+        !Array.isArray(back.bars) ||
+        back.bars.some((r) =>
+          r?.closed !== true ||
+          !Number.isSafeInteger(r.t) ||
+          !Number.isSafeInteger(r.end) ||
+          r.t >= r.end ||
+          r.end > before
         )
-          return;
-        const fix = util.merge(p.rows, back.bars, S.current.step);
-        if (
-          !fix.dispute &&
-          !fix.rows.some((x, j, a) => j && a[j - 1].end !== x.t)
-        ) {
-          p.rows = fix.rows;
-          p.status = "ok";
-        }
+      )
+        return;
+      const fix = util.merge(p.rows, back.bars, step, provider);
+      if (!fix.dispute && firstGap(fix.rows) === -1) {
+        p.rows = fix.rows;
+        p.status = "ok";
       }
     }
   } catch (e) {
@@ -300,12 +299,17 @@ async function update() {
           const d = await api(
             "quotes?" + query({ instrument_id: S.current.id }),
           );
-          if (
-            epoch === S.epoch &&
-            d.authz_version === S.version &&
-            (S.quote?.t || 0) <= d.quotes[S.current.id].t
-          )
-            S.quote = { ...d.quotes[S.current.id], session: d.session };
+          if (epoch !== S.epoch || d.authz_version !== S.version) return;
+          const next = d.quotes[S.current.id];
+          if (!Number.isSafeInteger(next.t) || next.t <= 0 || next.t < (S.quote?.t || 0)) return;
+          // A poll can echo a trade from a now-closed socket. Only the
+          // current feed's message handler may restore live status.
+          if (S.current.provider === "binance" && next.quality === "push") {
+            if (next.t === S.quote?.t) return;
+            S.quote = { ...next, quality: "cached", session: d.session };
+          } else {
+            S.quote = { ...next, session: d.session };
+          }
         } catch {
           if (epoch === S.epoch && S.quote?.quality !== "push") S.quote = null;
         }
@@ -412,7 +416,7 @@ function render() {
     p = first();
   if (
     S.current.provider === "binance" &&
-    ["push", "snapshot"].includes(q?.quality) &&
+    ["push", "snapshot", "cached"].includes(q?.quality) &&
     Date.now() - q.t > 15000
   )
     q.quality = "stale";
@@ -994,6 +998,8 @@ async function indicators() {
 function disconnect() {
   S.feed?.close();
   S.feed = null;
+  if (S.current?.provider === "binance" && S.quote?.quality === "push")
+    S.quote.quality = "offline";
   clearTimeout(S.retry);
   clearTimeout(S.paint);
   S.paint = S.retry = null;
@@ -1024,7 +1030,7 @@ function connectLive() {
     }
     if (quote && quote.t >= (S.quote?.t || 0)) S.quote = quote;
     if (bar && can("bars") && p.rows.length) {
-      const combined = util.merge(p.rows, [bar], S.current.step);
+      const combined = util.merge(p.rows, [bar], S.current.step, S.current.provider);
       const prev = p.rows.at(-1);
       if (combined.dispute) p.status = "disputed";
       if (bar.t > prev.end || (bar.t === prev.end && !prev.closed))
@@ -1043,7 +1049,6 @@ function connectLive() {
   feed.onerror = () => {
     if (feed !== S.feed) return;
     disconnect();
-    if (S.quote?.quality === "push") S.quote.quality = "offline";
     if (!S.locked) {
       render();
       S.retry = setTimeout(connectLive, 10000);
