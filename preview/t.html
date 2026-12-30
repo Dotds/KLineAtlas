@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="atlas-session" content="desk-local-token">
+<title>做 T 信号 · 烛图 KLineAtlas</title>
+<link rel="stylesheet" href="./t.css">
+</head>
+<body>
+<svg width="0" height="0" class="symbols" aria-hidden="true"><defs>
+<symbol id="swap" viewBox="0 0 24 24"><path d="M3 7h17l-4-4M21 17H4l4 4"/></symbol>
+<symbol id="refresh" viewBox="0 0 24 24"><path d="M4 11a8 8 0 0 1 14-5l2 3m0-6v6h-6M20 13a8 8 0 0 1-14 5l-2-3m0 6v-6h6"/></symbol>
+<symbol id="grid" viewBox="0 0 24 24"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/></symbol>
+<symbol id="filter" viewBox="0 0 24 24"><path d="M3 6h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="17" r="2"/></symbol>
+<symbol id="watch" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+<symbol id="book" viewBox="0 0 24 24"><path d="M4 20V4a1 1 0 0 1 1-1h14v18H5a2 2 0 0 1 0-4h14M8 7h7m-7 4h5"/></symbol>
+<symbol id="pulse" viewBox="0 0 24 24"><path d="M2 12h5l3-9 4 18 3-9h5"/></symbol>
+</defs></svg>
+<header>
+ <a href="./" class="brand" aria-label="烛图工作台"><svg viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="10" fill="#315de2"/><path d="M9 14v15m9-20v15m9-19v15" stroke="white" stroke-width="1.6"/><path d="M9 17v9m9-14v9m9-13v9" stroke="white" stroke-width="5" stroke-linecap="round"/></svg>KLineAtlas</a>
+ <nav><a id="desk" href="./"><svg><use href="#grid"/></svg>看盘</a><a class="on" href="#signals" aria-current="page"><svg><use href="#swap"/></svg>做 T 信号</a></nav>
+ <div class="grow"></div>
+ <div id="connection" role="status" class="sync">正在连接</div>
+ <button id="reload" aria-label="刷新持仓和行情" title="刷新"><svg><use href="#refresh"/></svg></button>
+ <button id="options"><svg><use href="#filter"/></svg>参数</button>
+ <button id="help"><svg><use href="#book"/></svg>规则</button>
+</header>
+<div id="alert" role="alert" hidden></div>
+<main id="signals">
+ <aside class="panel rail">
+  <div class="cap"><h2 id="portfolioTitle">合约持仓</h2><span class="readonly">OKX · 只读</span></div>
+  <div class="filters segmented" id="filters">
+    <button data-filter="loss" aria-pressed="true">浮亏</button><button data-filter="all">全部</button><button data-filter="signal">有提示</button>
+  </div>
+  <div class="headrow"><span id="scan">正在核对持仓</span><span id="unit">浮盈亏 · USDT</span></div>
+  <select id="mobileList" aria-label="切换合约"></select>
+  <div id="positions"></div>
+  <div class="foot" id="portfolioTime">仅 USDT 永续多仓</div>
+ </aside>
+ <div class="middle">
+  <section class="panel chartPanel">
+   <div class="ticker">
+    <div><div class="row"><h1 id="name">做 T 信号</h1><span id="badge" hidden></span></div><div class="sub" id="product">OKX · USDT 永续</div></div>
+    <div class="value"><strong id="last">—</strong><small id="priceType">成交价</small></div>
+    <div class="grow"></div>
+    <div class="segmented" id="frames"><button data-frame="5m">5分</button><button data-frame="15m" aria-pressed="true">15分</button><button data-frame="1H">1时</button><button data-frame="4H">4时</button></div>
+   </div>
+   <div class="meta" id="meta"></div>
+   <div id="chartMode" hidden></div><div class="ohlc" id="ohlc"></div>
+   <div id="chart" role="img" tabindex="0" aria-label="K 线和成交量图，左右键查看每根 K 线"></div>
+   <div class="legend">
+    <span><i class="orange"></i>压力区</span><span><i class="blue"></i>支撑区</span>
+    <span><b class="ma"></b>MA20</span>
+    <span class="legendTime">北京时间</span>
+    <div class="grow"></div><button id="less" title="缩小" aria-label="缩小">−</button><button id="more" title="放大" aria-label="放大">＋</button><button id="latest">最新</button>
+   </div>
+  </section>
+  <section class="panel back">
+   <div class="cap"><h2><svg><use href="#watch"/></svg>形态回看</h2><span class="sub" id="historyHint">已收盘 · 非成交记录</span></div>
+   <div id="history"></div>
+  </section>
+ </div>
+ <aside class="panel plan">
+  <div class="cap"><h2><svg><use href="#pulse"/></svg>本轮信号</h2><span class="sub" id="confirmed">待确认</span></div>
+  <div id="signal" aria-live="polite"></div>
+  <div id="detail"></div>
+  <div class="actions">
+    <button class="primary" id="record" disabled>记录已减仓</button>
+    <button id="clear" hidden>撤销记录</button>
+  </div>
+  <p id="recordHint" class="fine">只在本页记录，绝不下单。</p>
+ </aside>
+</main>
+<footer><span>仅供行情观察 · 价格跳空、手续费和滑点可能扩大亏损</span><span>仅在本页前台刷新 · 无自动交易</span></footer>
+<div id="toast" role="status" hidden></div>
+<dialog id="settings">
+ <form id="costForm">
+ <div class="cap"><h2>成本和提醒</h2><button type="button" data-close aria-label="关闭">×</button></div>
+ <p>按每次成交金额估算。默认值仅作示例，请按你的实际费率调整。</p>
+ <label>单边手续费 % <input name="fee" required type="number" min="0" max="1" step="0.001"></label>
+ <label>单边滑点 % <input name="slip" required type="number" min="0" max="2" step="0.001"></label>
+ <label>最低净价差 % <input name="min" required type="number" min="0" max="10" step="0.001"></label>
+ <label>新信号提示音（仅前台）<input name="chime" type="checkbox"></label>
+ <p class="fine">刷新后恢复默认参数，不读取个人费率。不含资金费和其他持仓成本。浮亏筛选仅提醒亏损仓位，其他筛选提醒全部适用仓位。首次加载、恢复前台和切周期不补报。</p>
+ <button class="primary">应用参数</button>
+ </form>
+</dialog>
+<dialog id="guide">
+ <div class="cap"><h2>如何读做 T 信号</h2><button data-close aria-label="关闭">×</button></div>
+ <p>适用于已有的 OKX USDT 永续多仓。浮亏只影响列表筛选，不会触发补仓。仅分析 OKX 本合约，和看盘页的币安报价可能不同。</p>
+ <h3>01　先等上影受阻</h3>
+ <p>每根收盘柱用它之前 24 根的最高、最低价建立区间。两端各向内取 0.35 倍 ATR14，最多占区间的 20%。上探压力后收回区间中部，收阴且低于前收，上影至少占全长 28% 且不短于实体的 60%，才算受阻。还需从确认价到支撑上沿的净空间达标。</p>
+ <h3>02　手动记录减仓后再看接回</h3>
+ <p>填入真实成交均价。只在后续完整 K 线下探支撑、收回中间、收阳且高于前收、下影满足相同占比时，检查接回门槛。未减仓时下影只供观察。接回以原减仓部分为限。</p>
+ <p>单边成本 k 为手续费加滑点。净价差率按［减仓价 × (1 − k) − 接回价 × (1 + k)］÷ 减仓价估算。减仓成本门槛按支撑上沿接回倒算，只代表成本门槛。实际成交价和资金费可能使结果不同。</p>
+ <h3>03　何时停止</h3>
+ <p>只看最后一根已收盘柱，下一次收盘重算。记录后若有收盘突破原区间任一边界，或超过 16 根收盘柱，本轮失效。零量、双向穿越、缺口、过期、后台或断线暂停提示。</p>
+ <p>图中形态点只按当时数据计算。历史形态未核对当时持仓及成本，不代表交易结果。减仓会实现部分盈亏，无法保证接回或回本。</p>
+</dialog>
+<dialog id="entry">
+ <form id="recordForm">
+  <div class="cap"><h2 id="entryTitle">记录已减仓</h2><button type="button" data-close aria-label="关闭">×</button></div>
+  <p id="entryText"></p>
+  <label id="fillLabel">实际减仓均价<input name="price" type="number" min="0.000000000001" step="any" required placeholder="输入实际成交价格"></label>
+  <p class="fine">不调用交易接口。记录仅存在当前页面，刷新或关闭会清除。与手动记录不符时请停止使用本轮提示。</p>
+  <button class="primary" id="saveEntry">保存记录</button>
+ </form>
+</dialog>
+<script src="t-market.js"></script>
+<script src="t-engine.js"></script>
+<script src="t-chart.js"></script>
+<script src="t-ui.js"></script>
+</body>
+</html>

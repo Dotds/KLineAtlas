@@ -1,5 +1,202 @@
 # 烛图交付记录
 
+## 0.10.0-alpha.41 · 统一发布
+
+以完整的 main 分支为源码发布单位。复审的 SHA-256 清单只覆盖相对上一个 main 的变更文件。构建依赖仓库内已有的共用行情代码、测试与产品资料。请从完整工作副本按 [README](README.md) 运行回归。VM 安装包和浏览器静态包均不携带个人配置。
+
+
+## 个人工作台 0.10.0-alpha.39 · 实时行情与断线恢复 · 本地候选版
+
+[开发基线 alpha.38](https://github.com/Dotds/KLineAtlas/commit/5bbb6528e97d904630bdf94b7a59f5150c6675c7) · [验收条件](preview/ROADMAP.md) · [体验包](preview/KLineAtlas-Desk.zip) · [本机包](preview/KLineAtlas-CN.zip) · [校验清单](preview/SHA256SUMS)
+
+- 2026-12-29 修复慢快照和重连让币安未收盘 K 线回退的问题。缺少上一根收盘确认时先回补，失败则保留缺口提示。断开时不再把旧成交标成恢复推送。
+- 个人版固定价格提醒在网络或服务端临时故障时，核对等待期间收到的新成交。显式拒绝、限流、无效数据及过期成交仍沿用暂停策略。
+- 回归用例见 [图表与重连](workbench.test.mjs) 和 [个人版价格提醒](preview/local.test.mjs)。运行方法见[个人版说明](preview/README.md)。涉及共用图表前端，未部署正式账户或覆盖线上体验站。无存储迁移，可回退至基线版本的静态包。
+
+## 个人工作台 0.10.0-alpha.38 · 复盘日历与盲盘原稿
+
+[实现与测试](https://github.com/Dotds/KLineAtlas/commit/e76c9fd2f72c8d325812a4600fa83d95903c8881) · [验收条件](preview/ROADMAP.md) · [两个部署包和校验清单](https://github.com/Dotds/KLineAtlas/commit/3d005bca12d1bc9d36dc52e54c7e4b2e0912f5f4)
+
+- 2026-12-29 修复复盘日历连续选择笔记时打开旧回放、原稿保存结果关联到其他回放的问题。锁定前核对末柱和截止时间。缺少版本的笔记保留文字，离开日历后补记或删除的响应不会重新打开日历。
+- [七项回归](preview/local.test.mjs)在上一版静态包均失败，修复后通过。覆盖查询顺序、筛选、锁定、权限缺失、历史未加载、原稿关联及日历关闭。检出范围内 204 项 Node、6 项 Python 测试通过，静态包解压复测 190 项通过。两个部署包均逐文件核对并通过 SHA-256 校验。
+- 共用前端有改动，仅部署个人体验版。隔离测试未连接交易所或正式账户。可用上一版静态包回退，无存储迁移。
+
+## 个人工作台 0.10.0-alpha.37 · 盲盘揭晓逐区间显示结果
+
+[实现与测试](https://github.com/Dotds/KLineAtlas/commit/f5e403cbe3c3ab427f21cd6d1763a4f879680fef) · [验收条件](preview/ROADMAP.md) · [两个部署包和校验清单](https://github.com/Dotds/KLineAtlas/commit/8168134ddce369db24345c222d78c015d851f434)
+
+- 2026-12-29 修复盲盘揭晓把同一根柱确认的多个区域混在一起的问题。按原始证据逐条核对，列出确认时间、区间、回踩或反抽、首个失效位置及观察进度。历史修订后不能复现原信号时标记待核。
+- [六项回归](preview/local.test.mjs)在上一版静态包均失败，修复后通过。覆盖同刻突破和跌破各两个区域、滚动窗口、历史修订、缺柱、未满窗和第 10 根失效。检出范围内 197 项 Node、6 项 Python 测试通过，静态包解压复测 183 项通过。两个部署包均逐文件核对并通过 SHA-256 校验。
+- 调整共用前端的揭晓面板，仅更新个人体验版。隔离测试未连接交易所，未部署正式账户服务。可用上一版静态包回退，无存储迁移。
+
+## 个人工作台 0.10.0-alpha.36 · 盲盘揭晓进度
+
+[实现与测试](https://github.com/Dotds/KLineAtlas/commit/61585dd8083a612640c1caa23d9a4a23aeb7212c) · [验收条件](preview/ROADMAP.md) · [两个部署包和校验清单](https://github.com/Dotds/KLineAtlas/commit/664400f4fdddeb5e97093f3e69224dc51e6b3575)
+
+- 2026-12-29 修复盲盘揭晓在不足 10 根完整柱时请求未来时刻并中断的问题。现在显示实际推进根数，保留已见历史。阻止重复推进，切换或退出后丢弃旧响应。
+- [六项回归](preview/local.test.mjs)在上一版静态包均失败，修复后通过。覆盖最新收盘、月线确认、历史回退、重入、切换和失败重试。检出范围内 191 项 Node、6 项 Python 测试通过，静态包解压复测 177 项通过。两个部署包均逐文件核对并通过 SHA-256 校验。
+- 修改共用前端回放控件，仅更新个人体验版。隔离测试未连接交易所，未部署正式账户服务。回退可重新部署上一版静态包，无存储迁移。
+
+## 个人工作台 0.10.0-alpha.35 · 成交报价与价格提醒
+
+[实现与测试](https://github.com/Dotds/KLineAtlas/commit/e4919f6f6c874f839ecd57f4709548474a36a1e3) · [验收条件](preview/ROADMAP.md) · [两个部署包和校验清单](https://github.com/Dotds/KLineAtlas/commit/071dc3774c1db36ecd0a7c609ccad8179805138e)
+
+- 2026-12-29 修复成交快照被迟到的推送或旧快照覆盖，以及切换周期重连后同一毫秒的不同报价导致上穿、下穿误报。每个合约在本页内存中保留最新成交，同毫秒保留首条有效值。继续按原成交时间检查 15 秒有效期。
+- [四项回归](preview/local.test.mjs)在上一版静态包均失败，修复后通过。覆盖推送、快照、心跳、两种穿越、重连及单次暂停。检出范围内 185 项 Node、6 项 Python 测试通过，静态包解压复测 171 项通过。两个部署包均逐文件核对并通过 SHA-256 校验。
+- 隔离测试未连接交易所，未改动正式账户环境或持久化数据。回退可重新部署上一版静态包。
+
+## 个人工作台 0.10.0-alpha.34 · 共振订阅限流后恢复
+
+[实现与测试](https://github.com/Dotds/KLineAtlas/commit/8c2651558de34cefb41e3dd43f32a987a56d5723) · [验收条件](preview/ROADMAP.md) · [两个部署包和校验清单](https://github.com/Dotds/KLineAtlas/commit/e83372022f35584c87dba8a0242bbd357c1a5e05)
+
+- 2026-12-29 修复前台轮询遇到本机限流拦截时额外推迟订阅重试的问题。保留交易所指定的截止时间和上次有效基准。满足收盘确认条件后，在等待结束的首次前台轮询重新取数。实际取数失败仍至少等待一分钟。
+- [三项回归](preview/local.test.mjs)在上一版静态包均失败，修复后通过。覆盖 75 秒限流、原跨度单次提醒、复盘与多合约共用限流时间、重新取数失败。检出范围内 181 项 Node、6 项 Python 测试通过，解包复测 167 项通过。两个部署包均逐文件核对并通过 SHA-256 校验。
+- 使用隔离时钟和测试响应，未连接交易所或正式账户环境。回退可使用上一版静态包，无存储迁移。
+
+## 个人工作台 0.10.0-alpha.33 · 共振复盘限流等待
+
+[实现与测试](https://github.com/Dotds/KLineAtlas/commit/d1fcaf86050a3b5907de300dae7abaced4da336a) · [验收条件](preview/ROADMAP.md) · [两个部署包和校验清单](https://github.com/Dotds/KLineAtlas/commit/40858a7779f4eb137dfc3400387ddf72cd165d94)
+
+- 2026-12-29 修复复盘固定等 60 秒后可能过早重试的问题。个人版按可读取的 `Retry-After` 和原有一分钟下限计算等待时间，并发返回取最晚截止时间。重查受限时提示剩余秒数。
+- [四项回归](preview/local.test.mjs)在上一版静态包均失败，修复后通过。覆盖秒数、HTTP 日期、无效或过短的等待时间、并发返回、到期前后及重复请求合并。检出范围内 178 项 Node、6 项 Python 测试通过，静态包解压复测 164 项通过。两个包均已逐文件核对并通过 SHA-256 校验。
+- 使用隔离时钟和测试响应，未向交易所发起限流测试。未改正式账户环境。回退可使用上一版静态包，无存储迁移。
+
+## 个人工作台 0.10.0-alpha.32 · 盲盘笔记重开与历史核对
+
+[实现与测试](https://github.com/Dotds/KLineAtlas/commit/fb02326fb837289fa1e1829ce6156e1fd6183ebe) · [验收条件](preview/ROADMAP.md) · [两个部署包和校验清单](https://github.com/Dotds/KLineAtlas/commit/cdc83a2ec88395b57b3a1c5323fa5b666d066fcb)
+
+- 2026-12-28 修复在一根 K 线中途进入盲盘，锁定原稿后重开误报历史版本变化的问题。按最近确认收盘取数，重开时跳过旧缓存。兼容旧版 498 根窗口，须与原始截止时间和完整数据摘要一致。原笔记不改写。
+- [五项回归](preview/local.test.mjs)在上一版静态包均失败，修复后通过。覆盖原稿重开、成交量修订、并发读取、旧笔记、收盘确认期和周月边界。检出范围内 174 项 Node、6 项 Python 测试通过，静态包解压复测 160 项通过。隔离测试未连接交易所或正式账户。
+- [静态包](preview/KLineAtlas-Desk.zip) 28 项和[本机包](preview/KLineAtlas-CN.zip) 5 项通过逐文件比对及 [SHA-256 校验](preview/SHA256SUMS)。静态包仅 local.js 变化。无需迁移，可回退至 [alpha.31](https://github.com/Dotds/KLineAtlas/tree/7b6a5bf059db65a90e1b2545917c3af660aac8d8/preview)。
+
+## 个人工作台 0.10.0-alpha.31 · 个人版 K 线缓存的收盘确认
+
+[实现与测试](https://github.com/Dotds/KLineAtlas/commit/6c0bc2fc70e20a637f754ea84c919258c6c30e65) · [验收条件](preview/ROADMAP.md) · [两个部署包和校验清单](https://github.com/Dotds/KLineAtlas/commit/e2a6d16e1c0dafb3d29d498447ceb2b8ce530098)
+
+- 2026-12-28 修复收盘前的临时量价因等待响应或缓存重读而被当作最终收盘值的问题。快照按首次请求时间判断末柱，临时缓存最迟在收盘后 1 秒过期。下次按需读取时重新取数，保留并发合并和限流退避。已确认的其他周期不重复读取。
+- [四项新增回归](preview/local.test.mjs)在旧静态包均失败，修复后通过。分别验证主图、盲盘、跨收盘的并发读取和共振面板，另验已确认的 15 分钟窗口复用及 4 小时窗口原定重试。检出范围内 169 项 Node、6 项 Python 测试通过，静态包解压复测 155 项通过。隔离测试未连接交易所或正式账户。
+- [静态包](preview/KLineAtlas-Desk.zip) 28 项、[本机包](preview/KLineAtlas-CN.zip) 5 项均通过逐文件比对及 [SHA-256 校验](preview/SHA256SUMS)。静态包仅 local.js 变化。无需迁移，可回退至 [alpha.30](https://github.com/Dotds/KLineAtlas/tree/6136a2236692291b940338dceba4701b0295a1f0/preview)。
+
+## 个人工作台 0.10.0-alpha.30 · 主图 K 线推送顺序
+
+[实现与测试](https://github.com/Dotds/KLineAtlas/commit/954175246f7e6bdecd3f0b5891deaf2b51c0d7bd) · [验收条件](preview/ROADMAP.md) · [两个部署包和校验清单](https://github.com/Dotds/KLineAtlas/commit/766a82bf278e132f1fe23009af9742566d854aa5)
+
+- 2026-12-28 修复迟到的 K 线推送覆盖新量价和重复刷新连接心跳的问题。每条连接只保留当前与上一根柱的核对信息。新柱开始后仍接收上根的有效收盘，成交推送和收盘修订的争议检查保持独立。
+- [五项回归](preview/local.test.mjs)在旧版静态包均失败，修复后通过，覆盖乱序、量倒退、同刻收盘、跨柱和周月边界。检出范围内 165 项 Node、6 项 Python 测试通过，静态包解压复测 151 项通过。隔离测试未连接交易所或正式账户。
+- [静态包](preview/KLineAtlas-Desk.zip) 28 项和[本机包](preview/KLineAtlas-CN.zip) 5 项均通过逐文件比对及 [SHA-256 校验](preview/SHA256SUMS)。静态包仅 local.js 有变动。无需迁移，可回退至 [alpha.29](https://github.com/Dotds/KLineAtlas/tree/93ee6072ba8009af6a87dca36266d5a4b8a8e451/preview)。
+
+## 个人工作台 0.10.0-alpha.29 · 非内置永续合约的主图推送
+
+[实现与测试](https://github.com/Dotds/KLineAtlas/commit/d5a2025b9023b3f0a32813937c09d2214ea3d31a) · [验收条件](preview/ROADMAP.md) · [两个部署包和校验清单](https://github.com/Dotds/KLineAtlas/commit/ff47a9f7002a229e929a05aca9896e2f63711f46)
+
+- 2026-12-28 修复搜索添加的合约能显示 K 线却漏收成交推送的问题。合约通过币安目录核验后，主图沿用原连接接收交易所成交和 K 线。拒绝错误频道、异常合约类型和时间偏差过大的事件。旧连接关闭后，迟到的回调不能再更新报价或重启心跳。
+- [四项回归](preview/local.test.mjs)在上一版静态包均失败，修复后通过。检出范围内 160 项 Node、6 项 Python 测试通过，静态包解压复测 146 项通过。测试使用隔离环境，未连接交易所或正式账户。
+- [静态包](preview/KLineAtlas-Desk.zip) 28 项和[本机包](preview/KLineAtlas-CN.zip) 5 项均通过逐文件比对和 [SHA-256 校验](preview/SHA256SUMS)。静态包仅 local.js 变化。无需迁移，可回退至 [alpha.28](https://github.com/Dotds/KLineAtlas/tree/30cc203995db1706eb59b95aedc458d9cb0cf06e/preview)。
+
+## 个人工作台 0.10.0-alpha.28 · 共振订阅按合约共用本轮行情
+
+[实现与测试](https://github.com/Dotds/KLineAtlas/commit/d974fad6068e574fe6e5838c929639a652fdf1f2) · [验收条件](preview/ROADMAP.md) · [两个部署包和校验清单](https://github.com/Dotds/KLineAtlas/commit/d43be4fe0348bbb3d118004ab6bbb60d47daada5)
+
+- 2026-12-28 修复同轮首次读取失败后重复请求、恢复规则先读到旧缓存、跨过收盘时规则截止时间不一致的问题。先确定本轮到期的规则，再按合约读取三周期行情，保留各规则的独立基准和等待时间。
+- [新增四项回归](preview/local.test.mjs)在上一版静态包均失败，修复后通过。检出范围内 156 项 Node、6 项 Python 测试通过，静态包解压复测 142 项通过。隔离测试未连接交易所或正式账户。
+- [静态包](preview/KLineAtlas-Desk.zip) 28 项和[本机包](preview/KLineAtlas-CN.zip) 5 项均通过逐文件比对及 [SHA-256 校验](preview/SHA256SUMS)。静态包仅 local.js 有变化，无需迁移。可回退至 [alpha.27](https://github.com/Dotds/KLineAtlas/tree/c930c3ade74a31988d9f373b821852e964587fde/preview)。
+
+## 个人工作台 0.10.0-alpha.27 · 复盘的历史截止时间
+
+[实现与测试](https://github.com/Dotds/KLineAtlas/commit/36861429766887bd5b21f4054138a82818e1ff81) · [验收条件](preview/ROADMAP.md) · [两个部署包和校验清单](https://github.com/Dotds/KLineAtlas/commit/e4a215b2590421d912265847c098570d6e001423)
+
+- 2026-12-28 修复个人版共振复盘和盲盘受到截止后异常柱影响的问题。先核对币安柱起止时间，再对截止时已经收盘的柱检查量价和连续性。非法截止时间不会触发当前行情请求。
+- [三项回归](preview/local.test.mjs)在旧静态包均失败，修复后通过。检出范围内 152 项 Node、6 项 Python 测试通过，静态包解压后 138 项通过。隔离测试未连接交易所或正式账户。
+- [静态包](preview/KLineAtlas-Desk.zip) 28 项和[本机包](preview/KLineAtlas-CN.zip) 5 项均通过逐文件比对和 [SHA-256 校验](preview/SHA256SUMS)。静态包仅 local.js 变化，无需迁移。可回退至 [alpha.26](https://github.com/Dotds/KLineAtlas/tree/ea7475a04f012c1748c0dbd363c738d9303d9bda/preview)。
+
+## 个人工作台 0.10.0-alpha.26 · 实时更新期间的历史翻页
+
+[实现与测试](https://github.com/Dotds/KLineAtlas/commit/314b6ea03dcb74e5f5a647b6ad0a185429e67d72) · [验收条件](preview/ROADMAP.md) · [静态包](preview/KLineAtlas-Desk.zip) · [本机包](preview/KLineAtlas-CN.zip) · [校验清单](preview/SHA256SUMS)
+
+- 2026-12-27 修复「更早」把等待期间的实时新柱计入历史、在空响应或失败后跳页的问题。按原最早开盘时刻统计补入量，限制翻页右端。新手势或同一开盘时刻的联动收盘变化会取消原跳页，保留可用历史。
+- [加载与计数](workbench.test.mjs)和[联动及手势](preview/layout.test.mjs)新增 6 项回归。检出范围内 149 项 Node、6 项 Python 测试通过，静态包解包复测 135 项通过。隔离测试未连接交易所或正式账户。
+- 静态包更新 plot.js、tools.js、layout.js。静态包 28 项和本机包 5 项通过逐文件比对及 SHA-256 校验。无需迁移数据，可回退至 [alpha.25](https://github.com/Dotds/KLineAtlas/tree/22de53846f840598048a094e45bcdeab320d6d6c/preview)。
+
+## 个人工作台 0.10.0-alpha.25 · 图表自动补柱的权限和质量核对
+
+[实现与测试](https://github.com/Dotds/KLineAtlas/commit/65a951a28ed3a3a719f032910e4a6240fca49a7a) · [验收条件](preview/ROADMAP.md) · [静态包](preview/KLineAtlas-Desk.zip) · [本机包](preview/KLineAtlas-CN.zip) · [校验清单](preview/SHA256SUMS)
+
+- 2026-12-27 修复自动补柱未复核权限版本、可能把待核行情标为正常的问题。两次取数均检查权限及响应中的品种和周期。拒绝未收盘或越界的补柱，保护请求期间新出现的争议状态。旧窗口的拒绝响应不清空新图。
+- [7 项新增回归](workbench.test.mjs)覆盖权限变化、迟到响应、错误品种和周期、质量、时间边界与合法补齐。检出范围内 143 项 Node 和 6 项 Python 测试通过，静态包解包复测 129 项通过。使用隔离测试，未现场连接交易所或正式账户。
+- 静态包仅更新 plot.js，未改动行情源和本机存储。静态包 28 项和本机包 5 项通过逐文件比对和 SHA-256 校验。可回退至 [alpha.24](https://github.com/Dotds/KLineAtlas/tree/dbf81d8fe1dfe1169d44c3778c28d483d2605faa/preview)。
+
+## 个人工作台 0.10.0-alpha.24 · 共振量价校验
+
+[实现与测试](https://github.com/Dotds/KLineAtlas/commit/76500bdb897f3671ec9e8860373498eb0237e421) · [验收条件](preview/ROADMAP.md) · [静态包](preview/KLineAtlas-Desk.zip) · [本机包](preview/KLineAtlas-CN.zip) · [校验清单](preview/SHA256SUMS)
+
+- 2026-12-27 修复共振计算接收未通过直连接口的历史时，缺量仍可建立基准或被判作行情修订的问题。只检查实际使用的永续收盘窗口，等值十进制字符串按数值计算和记录版本。原消息不变，旧版字符串摘要可能与新摘要不同。
+- [共振](confluence.test.mjs)和[订阅复盘](subscription.test.mjs)新增 5 项回归，修复前均失败。检出范围内 136 项 Node、6 项 Python 测试通过，静态包解包复测 122 项通过。隔离运行订阅程序验证缺量、零成交和真实数值变化，未连接正式账户或交易所验收。
+- 静态包仅更新 confluence.js，未增加行情请求或修改存储。静态包 28 项和本机包 5 项均通过逐文件比对和 SHA-256 校验。可回退至 [alpha.23](https://github.com/Dotds/KLineAtlas/tree/a70c2c38e779741af510654ccb89a8de78e5a066/preview)。
+
+## 个人工作台 0.10.0-alpha.23 · 档案与提醒重新核对信号
+
+[实现与测试](https://github.com/Dotds/KLineAtlas/commit/293d8bf74e9f38ada3f0cf39ab6d58752ef1e027) · [验收条件](preview/ROADMAP.md) · [静态包](preview/KLineAtlas-Desk.zip) · [本机包](preview/KLineAtlas-CN.zip) · [校验清单](preview/SHA256SUMS)
+
+- 2026-12-27 修复「回看确认」可能复用旧历史，导致成交量修订后仍显示原信号的问题。币安永续重新取数，复用同一在途请求。按请求时间截断观察数据，检查返回的品种、周期和行情质量，并在展示前复核当前权限。保留原始档案、提醒及主图。
+- [六项回归](preview/local.test.mjs)覆盖修订与恢复、并发请求、错标的或错周期、时间边界、质量缺失和中途撤权。检出范围内 131 项 Node 与 6 项 Python 测试通过，静态包解包复测 108 项通过。测试使用隔离夹具，未现场连接交易所或正式账户。
+- 静态包仅变更 review-ui.js。静态包 28 项和本机包 5 项均通过逐文件比对与 SHA-256 校验。可回退至 [alpha.22](https://github.com/Dotds/KLineAtlas/tree/c7a6432ffe7596c8e43407b8a9e0083c506f79f7/preview)，无需迁移数据。
+
+## 个人工作台 0.10.0-alpha.22 · 联动图历史读数
+
+[实现与测试](https://github.com/Dotds/KLineAtlas/commit/00356bf0c43554acf7d385c5d5448f327c4a7d69) · [验收条件](preview/ROADMAP.md) · [静态包](preview/KLineAtlas-Desk.zip) · [本机包](preview/KLineAtlas-CN.zip) · [校验清单](preview/SHA256SUMS)
+
+- 2026-12-27 修复联动光标提前展示较长周期最终收盘价的问题。被联动的柱在选中时刻尚未收盘时，清除十字线报价、面板价格及主图逐柱读数和解读。保留原图走势、子图选点和多周期共振的截止时间。
+- [逐柱查看回归](preview/layout.test.mjs)修复前复现 4 项失败，新增共 5 项，含 360、390 和 1366 像素布局、主子图调换、同刻收盘、修订和未收盘更新。隔离环境 125 项 Node 和 6 项 Python 测试通过，静态包解包复测 102 项通过。未现场连接交易所或正式账户。
+- 静态包仅变更 layout.js、plot.js 和 tools.js，未增加请求或存储。静态包 28 项和本机包 5 项通过逐文件比对与 SHA-256 校验。可回退至 [alpha.21](https://github.com/Dotds/KLineAtlas/tree/0a888b513c96fa3628a1f1e01c3f0148f83feb8a/preview)。
+
+## 个人工作台 0.10.0-alpha.21 · 主图共振缺柱后自动重查
+
+[实现与测试](https://github.com/Dotds/KLineAtlas/commit/38ab0b328ee7f8ebf5b17847e816e6753ffbe9e5) · [验收条件](preview/ROADMAP.md) · [静态包](preview/KLineAtlas-Desk.zip) · [本机包](preview/KLineAtlas-CN.zip) · [校验清单](preview/SHA256SUMS)
+
+- 2026-12-27 修复自动核对反复读取 90 秒历史缓存中的残缺数据。每个周期按收盘时间记录重试边界，满 60 秒后随前台刷新跳过该窗口缓存。手动重查、在途合并、限流退避和历史截止规则保持不变。
+- [隔离回归](preview/local.test.mjs)覆盖实时与历史、连续失败、手动重查后恢复和跨 15 分钟收盘。修复前复现 4 项失败。检出范围内 120 项 Node 和 6 项 Python 测试通过，静态包解包复测 91 项通过。未连接交易所或正式账户验收。
+- 静态包仅更新 confluence-ui.js。静态包 28 项、本机包 5 项通过逐文件对比和 SHA-256 校验。可回退至 [alpha.20](https://github.com/Dotds/KLineAtlas/tree/4c35b01dafc669d05ad76c1091e9c0a5c48a5533/preview)，无需迁移数据。
+
+## 个人工作台 0.10.0-alpha.20 · 联动信号复盘的收盘边界
+
+[实现与测试](https://github.com/Dotds/KLineAtlas/commit/f66419bcffc9c27f4511d59e133fabe675e6159c) · [验收条件](preview/ROADMAP.md) · [静态包](preview/KLineAtlas-Desk.zip) · [本机包](preview/KLineAtlas-CN.zip) · [校验清单](preview/SHA256SUMS)
+
+- 2026-12-26 修复点击短周期子图后，信号复盘提前使用较长周期最终收盘价的问题。主图柱须在所选子图收盘时刻和当前时刻之前或恰好同时收盘，并遵守主图翻页右端。回到最新后解除光标限制。保留档案和提醒独立回看入口。
+- [4 项新增测试](review.test.mjs)覆盖观察期内的未来失效、修订后版本一致、边界相等、未收盘柱、翻页、无可用历史和盲盘。修复前均失败，修复后本次检出的 117 项 Node、6 项 Python 测试通过，静态包解包复测 81 项通过。使用隔离测试，未现场验收交易所或正式账号。
+- 仅更新工作台两个共用前端脚本，未变更行情源、账户环境和交易逻辑。静态包 28 个文件、本机包 5 个文件，均通过 `python3 preview/pack.py --check` 和 preview 目录下的 `sha256sum -c SHA256SUMS`。可回退到 [alpha.19](https://github.com/Dotds/KLineAtlas/tree/264514db0942badd1ef66ec086669569ead597e4/preview)。
+
+## 独立网页版 · 2026-12-26 修复下载包行情校验不同步
+
+[修复与测试](https://github.com/Dotds/KLineAtlas/commit/adb62ac4b4e70f14028dcc62e59aa9b32befb13f) · [独立页面](KLineAtlas.html) · [静态部署包](KLineAtlas-web.zip) · [校验清单](SHA256SUMS) · [构建验收](https://github.com/Dotds/KLineAtlas/actions/runs/51925818492)
+
+- [上一版构建](https://github.com/Dotds/KLineAtlas/actions/runs/51916893016)在复现静态包时失败。根目录两份下载中仍使用旧的 feeds.js 和 perps.js。同步现有源码对缺失成交量、异常价格类型的检查。仅更新独立网页版分发文件，个人工作台仍为 alpha.19，不涉及私有站、账户服务或下单。
+- 运行 `python3 build.py --check` 可一次列出缺失或过期的文件及 ZIP 中内容不同的成员。检查只读。需要重新生成时运行 `python3 build.py`，同时提交根目录 HTML、ZIP 和 SHA256SUMS。使用 `sha256sum -c SHA256SUMS` 核对两份下载。
+- [新增 3 项回归测试](test_standalone.py)，核对两个行情模块在 HTML 与 ZIP 中的字节，覆盖同时过期、清单缺失、额外条目以及损坏的归档。GitHub 验收通过 107 项根目录 Node、20 项 Python、26 项个人版 local 测试。ZIP 含 14 个文件共 143,601 字节，单文件 HTML 为 142,038 字节，均通过原生构建复现与 SHA-256 检查。
+
+## 个人工作台 0.10.0-alpha.19 · 逐柱查看与历史翻页
+
+[实现与测试](https://github.com/Dotds/KLineAtlas/commit/77ad82192dd2950a5328d8faf068780e311783c4) · [验收条件](preview/ROADMAP.md) · [静态包](preview/KLineAtlas-Desk.zip) · [本机包](preview/KLineAtlas-CN.zip) · [校验清单](preview/SHA256SUMS)
+
+- 2026-12-26 增加选中柱价格、涨跌幅、收盘状态、前后移动及「回最新」。修复历史翻页残留旧光标、推送重绘打断拖动和补历史后跳回旧窗口。未改行情源、账户环境及交易逻辑。
+- 浏览器预览使用币安 BTCUSDT 永续行情，核对 360、390 像素宽的选中柱及返回，验证横滑翻页、跨屏步进、桌面双图方向键和 Esc。未在实体手机或正式账户环境验收。
+- 113 项 Node、6 项 Python 测试通过，静态包解包复测 71 项通过。两个包分别含 28 和 5 个文件，通过 `python3 preview/pack.py --check` 和 preview 目录下的 `sha256sum -c SHA256SUMS`。回退可使用 [alpha.18](https://github.com/Dotds/KLineAtlas/tree/0d1b91f5ec7b1893138104a55e3f429b47b87272/preview)。
+
+## 个人工作台 0.10.0-alpha.18 · 手机与桌面看盘改版
+
+[实现与测试](https://github.com/Dotds/KLineAtlas/commit/40a4e3f6e567b51edabdbefca907ccfabefd48f3) · [验收条件](preview/ROADMAP.md) · [静态包](preview/KLineAtlas-Desk.zip) · [本机包](preview/KLineAtlas-CN.zip) · [校验清单](preview/SHA256SUMS)
+
+- 2026-12-26 手机采用底部导航、可展开的 24 小时行情详情、两行量价信息和自适应工具菜单。为时间轴预留高度。桌面可分别收起自选、解读，按 / 搜索。原有行情、权限和本地存储逻辑不变，未改正式服务。
+- 浏览器预览中收到 BTCUSDT 永续推送，检查 360、390 像素宽布局，验证详情收起、月 K、还原、桌面搜索和侧栏伸缩。为浏览器视口检查，未覆盖实体手机或正式登录。
+- 108 项 Node、6 项 Python 测试通过，静态包解包复测 66 项通过。两个包分别含 28 和 5 个文件，已通过 `python3 preview/pack.py --check` 和 preview 目录下的 `sha256sum -c SHA256SUMS`。回退可使用 [alpha.17](https://github.com/Dotds/KLineAtlas/tree/bb28c0afc79c7e6d6f0e2e35a5513163272c1311/preview)。
+
+## 个人工作台 0.10.0-alpha.17 · 自选榜单隔离推送和快照
+
+[实现与测试](https://github.com/Dotds/KLineAtlas/commit/9f71158a9282c50dc2fc497303a857ae6db51705) · [验收条件](preview/ROADMAP.md) · [静态包](preview/KLineAtlas-Desk.zip) · [本机包](preview/KLineAtlas-CN.zip) · [校验清单](preview/SHA256SUMS)
+
+- 2026-12-26 修复组内未订阅合约的推送可以改变涨跌统计并延后重连的问题。分开校验币安永续 24 小时推送和快照，拒绝异常合约类型。同刻快照不相互覆盖，避免榜单与顶部数据不一致。未改主图成交、提醒、账户服务或交易逻辑。
+- [5 项新增测试](preview/local.test.mjs)在旧版均失败。修复后根目录和个人版 105 项 Node、6 项 Python 测试通过，静态包解包复测 63 项通过。使用隔离事件验证，未现场验证交易所连接与正式登录。
+- 两包通过 `python3 preview/pack.py --check` 和 preview 目录下的 `sha256sum -c SHA256SUMS`。静态包 26 个文件中仅 market.js 变化。回退可使用 [alpha.16](https://github.com/Dotds/KLineAtlas/tree/8b7e8787721a017e3cda5d8f56b7b4abca7511e1/preview)。
+
 ## 个人工作台 0.10.0-alpha.16 · 大分组自选搜索优先推送
 
 [实现与回归测试](https://github.com/Dotds/KLineAtlas/commit/4675baf51a3327cabd2eec1c24b2aac48e55c8c3) · [验收条件](preview/ROADMAP.md) · [静态包](preview/KLineAtlas-Desk.zip) · [本机包](preview/KLineAtlas-CN.zip) · [校验清单](preview/SHA256SUMS)

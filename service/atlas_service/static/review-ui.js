@@ -51,10 +51,10 @@ const SignalReview = (() => {
     cleanup();
     return panel(title, '<div id="reviewScreen">' + html + "</div>", actions);
   }
-  async function capture(item, frame, source, quality, cutoff, epoch, ticket) {
+  async function capture(item, frame, source, quality, limits, epoch, ticket) {
     const result = rule.collect(source, {
       quality,
-      cutoff,
+      ...limits,
       tick: item.step,
       continuous: ["binance", "csv"].includes(item.provider),
     });
@@ -75,12 +75,15 @@ const SignalReview = (() => {
     if (!allowed() || !S.current || !pane || !can("bars") || !can("derive"))
       throw Error("当前无法读取复盘数据");
     const cutoff = Math.min(S.cursor ?? Infinity, S.offset ?? Infinity);
+    const end = S.cursor == null ? null : S.cursorEnd;
+    if (end != null && (!Number.isSafeInteger(end) || end <= S.cursor))
+      throw Error("联动收盘时刻无效，请重新选择 K 线");
     const ctx = await capture(
       S.current,
       pane.frame,
       pane.rows,
       pane.status,
-      cutoff,
+      { cutoff, closedBy: end == null ? Infinity : Math.min(end, Date.now()) },
       S.epoch,
       ++modalID,
     );
@@ -388,37 +391,61 @@ const SignalReview = (() => {
       frame === "line"
     )
       return;
-    const item =
+    const resolveItem = () =>
       id === S.current?.id ? S.current : all().find((x) => x.id === id);
+    const permitted = (x) =>
+      x?.available && ["bars", "derive", "store"].every((a) => x.actions?.includes(a));
+    const item = resolveItem();
+    if (!permitted(item)) throw Error("请先核对当前权限与自选品种");
+    const now = Date.now();
     if (
-      !item?.available ||
-      !["bars", "derive", "store"].every((x) => item.actions?.includes(x))
+      !Number.isSafeInteger(record.t) ||
+      !Number.isSafeInteger(record.confirmed) ||
+      record.t <= 0 ||
+      record.confirmed <= record.t ||
+      record.confirmed > now
     )
-      throw Error("请先核对当前权限与自选品种");
+      throw Error("原始收盘时刻无效，无法核对");
     const epoch = S.epoch,
-      ticket = ++modalID;
+      version = S.version,
+      ticket = ++modalID,
+      step = item.step,
+      provider = item.provider;
+    const active = () => {
+      const current = resolveItem();
+      return allowed() && epoch === S.epoch && ticket === modalID &&
+        version === S.version && permitted(current) &&
+        current.provider === provider && current.step === step;
+    };
     const args = { instrument_id: item.id, frame };
     const duration = record.confirmed - record.t;
-    if (!(duration > 0 && Number.isSafeInteger(duration)))
-      throw Error("旧记录缺少原始时刻");
-    // Anchor the history request near this event so an older alert can be reviewed
-    // even after it has rolled off the live chart. Equity breaks include weekends.
-    const before =
-      record.confirmed + duration * (item.provider === "binance" ? 12 : 60);
-    if (before < Date.now()) args.before = before;
-    const data = await api("bars?" + query(args));
-    if (!allowed() || epoch !== S.epoch || ticket !== modalID) return;
-    if (data.authz_version !== S.version) throw Error("权限已变化，请重新加载");
+    // Anchor both the request and the resulting version to the same window.
+    // Equity breaks include weekends. Never reuse the alert's cached candles.
+    const before = record.confirmed + duration * (provider === "binance" ? 12 : 60);
+    if (before < now) args.before = before;
+    const data = await api(
+      "bars?" + query(args),
+      undefined,
+      "GET",
+      provider === "binance" ? { "Cache-Control": "no-cache" } : {},
+    );
+    if (!active()) return;
+    if (data.authz_version !== version) throw Error("权限已变化，请重新加载");
+    if (
+      (data.instrument_id != null && data.instrument_id !== id) ||
+      (data.frame != null && data.frame !== frame)
+    )
+      throw Error("返回标的或周期不符，保留原记录");
     const ctx = await capture(
       item,
       frame,
       data.bars,
-      data.quality,
-      Infinity,
+      data.quality ?? "unknown",
+      { closedBy: args.before ?? now },
       epoch,
       ticket,
     );
-    if (!ctx) return;
+    if (!ctx || !active()) return;
     const hit = ctx.records.find((x) => rule.same(x, record));
     if (!hit || hit.state === "unknown")
       throw Error("历史已变化或覆盖不足，保留原记录，不推断结果");

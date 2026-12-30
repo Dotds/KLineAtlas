@@ -77,6 +77,163 @@ test("trial filters future rows from the original response with no replacement d
   assert.equal(data.bars[0].end, cutoff);
 });
 
+// A candle that opens before endTime can occupy the last slot in a full page.
+function replayPage(t, instrument) {
+  const end = Date.UTC(2025, 4, 5, 10, 15), span = 900000;
+  const ctx = { end, span, calls: [], revised: -1, now: end + span };
+  t.mock.method(Date, "now", () => ctx.now);
+  t.mock.method(globalThis, "fetch", async url => {
+    const q = new URL(url).searchParams, limit = Number(q.get("limit"));
+    const until = Number(q.get("endTime"));
+    ctx.calls.push(until);
+    const last = Math.floor(until / span) * span;
+    return Response.json(Array.from({ length: limit }, (_, i) => {
+      const start = last - (limit - i - 1) * span;
+      return [start, 10, 12, 9, 11, i === ctx.revised ? 8 : 7, start + span - 1];
+    }));
+  });
+  ctx.read = (cutoff, digest) => api("me/replay", { instrument, frame: "15m", cutoff, digest });
+  return ctx;
+}
+
+test("a note saved mid-candle reopens at the same close with the same full history", async t => {
+  const ctx = replayPage(t, "BTCUSDT");
+  const first = await ctx.read(ctx.end + 60000);
+  const { id } = await api("me/journal", {
+    instrument: "BTCUSDT", frame: "15m", cursor: first.cutoff, digest: first.digest,
+    observation: "test", against: "test",
+  });
+  const notes = await api("me/journal");
+  const saved = notes.entries.find(n => n.id === id);
+  const reopened = await ctx.read(saved.cursor, saved.digest);
+  assert.equal(first.bars.length, 499);
+  assert.equal(saved.cursor, ctx.end);
+  assert.deepEqual(reopened, first);
+  assert.deepEqual(ctx.calls, [ctx.end - 1, ctx.end - 1]);
+  assert.deepEqual(await api("me/journal"), notes);
+});
+
+test("saved replay rechecks the oldest volume immediately and shares concurrent reads", async t => {
+  const ctx = replayPage(t, "SOLUSDT");
+  const saved = await ctx.read(ctx.end);
+  ctx.revised = 0;
+  const check = () => ctx.read(saved.cutoff, saved.digest);
+  await Promise.all([assert.rejects(check(), /历史版本已变化/), assert.rejects(check(), /历史版本已变化/)]);
+  assert.equal(ctx.calls.length, 2);
+  ctx.revised = -1;
+  assert.deepEqual(await check(), saved);
+});
+
+test("a legacy 498-bar note restores only its exact original rows and rejects a revision", async t => {
+  const ctx = replayPage(t, "DOGEUSDT");
+  const full = await ctx.read(ctx.end);
+  const original = full.bars.slice(1);
+  const digest = async rows => Buffer.from(await crypto.subtle.digest(
+    "SHA-256", new TextEncoder().encode(JSON.stringify(rows)),
+  )).toString("hex");
+  const saved = await digest(original);
+  const restored = await ctx.read(ctx.end, saved);
+  assert.deepEqual(restored, { cutoff: ctx.end, bars: original, digest: saved });
+  await assert.rejects(ctx.read(ctx.end, await digest(original.slice(1))), /历史版本已变化/);
+  ctx.revised = 1;
+  await assert.rejects(ctx.read(ctx.end, saved), /历史版本已变化/);
+});
+
+test("a journal saved during the close grace keeps the previous complete page", async t => {
+  const ctx = replayPage(t, "BNBUSDT");
+  ctx.now = ctx.end + 999;
+  const prior = await ctx.read(ctx.end);
+  assert.equal(prior.bars.length, 499);
+  assert.equal(prior.cutoff, ctx.end - ctx.span);
+  ctx.now++;
+  const next = await ctx.read(ctx.end);
+  assert.equal(next.cutoff, ctx.end);
+  assert.deepEqual(await ctx.read(prior.cutoff, prior.digest), prior);
+  assert.deepEqual(ctx.calls, [prior.cutoff - 1, ctx.end - 1, prior.cutoff - 1]);
+});
+
+test("replay aligns weekly and leap-month requests before fetching", async t => {
+  const calls = [];
+  const week = Date.UTC(2024, 1, 26), month = Date.UTC(2024, 2, 1);
+  t.mock.method(globalThis, "fetch", async url => {
+    const q = new URL(url).searchParams, weekly = q.get("interval") === "1w";
+    calls.push(Number(q.get("endTime")));
+    const start = weekly ? week - 604800000 : Date.UTC(2024, 1, 1);
+    return Response.json([[start, 10, 12, 9, 11, 7, (weekly ? week : month) - 1]]);
+  });
+  for (const [frame, boundary] of [["1w", week], ["1M", month]]) {
+    const result = await api("me/replay", {
+      instrument: "BTCUSDT", frame, cutoff: boundary + 3 * 86400000,
+    });
+    assert.equal(result.cutoff, boundary);
+  }
+  assert.deepEqual(calls, [week - 1, month - 1]);
+});
+
+// Each request captures the exchange response before any simulated latency.
+function closeWindow(t, instrument, startOffset) {
+  const end = Date.UTC(2025, 0, 1), width = 900000;
+  const ctx = { end, now: end + startOffset, calls: 0 };
+  t.mock.method(Date, "now", () => ctx.now);
+  t.mock.method(globalThis, "fetch", async () => {
+    const first = ++ctx.calls === 1;
+    const rows = [
+      [end - 2 * width, 10, 12, 9, 11, 25, end - width - 1],
+      [end - width, 10, 12, 9, first ? 10 : 12, first ? 5 : 20, end - 1],
+    ];
+    if (ctx.wait) await ctx.wait;
+    return Response.json(rows);
+  });
+  ctx.live = () => api("bars?instrument_id=" + instrument + "&frame=15m");
+  ctx.replay = () => api("me/replay", { instrument, frame: "15m", cutoff: end });
+  return ctx;
+}
+
+test("a live read refreshes a cached forming candle at the one-second close boundary", async t => {
+  const ctx = closeWindow(t, "ETHUSDT", -100);
+  const initial = (await ctx.live()).bars.at(-1);
+  assert.equal(initial.closed, false);
+  ctx.now = ctx.end + 999;
+  assert.equal((await ctx.live()).bars.at(-1).closed, false);
+  assert.equal(ctx.calls, 1);
+  ctx.now++;
+  const [a, b] = await Promise.all([ctx.live(), ctx.live()]);
+  assert.equal(ctx.calls, 2);
+  assert.deepEqual(a, b);
+  const tail = a.bars.at(-1);
+  assert.deepEqual([tail.closed, tail.c, tail.v], [true, 12, 20]);
+  assert.deepEqual([initial.closed, initial.c, initial.v], [false, 10, 5]);
+});
+
+test("blind replay cannot promote a provisional 90-second history cache to confirmed evidence", async t => {
+  const ctx = closeWindow(t, "XRPUSDT", 500);
+  const partial = await ctx.replay();
+  assert.equal(partial.bars.length, 1);
+  ctx.now = ctx.end + 1000;
+  const final = await ctx.replay();
+  assert.equal(final.cutoff, ctx.end);
+  assert.equal(final.bars.at(-1).c, 12);
+  assert.notEqual(final.digest, partial.digest);
+  ctx.now += 89000;
+  assert.deepEqual(await ctx.replay(), final);
+  assert.equal(ctx.calls, 2);
+});
+
+test("a delayed response shared across a close keeps its original observation time", async t => {
+  const ctx = closeWindow(t, "BNBUSDT", -500);
+  let release;
+  ctx.wait = new Promise(resolve => { release = resolve; });
+  const early = ctx.live();
+  ctx.now = ctx.end + 2000;
+  const late = ctx.live();
+  release();
+  for (const result of await Promise.all([early, late]))
+    assert.equal(result.bars.at(-1).closed, false);
+  assert.equal(ctx.calls, 1);
+  const updated = (await ctx.live()).bars.at(-1);
+  assert.deepEqual([updated.closed, updated.c, ctx.calls], [true, 12, 2]);
+});
+
 const now = 1800000000000;
 const day = {
   symbol: "BTCUSDT",
@@ -327,6 +484,182 @@ test("pending retries share failures for one poll and keep contracts separate", 
   }
 });
 
+async function pairedSubscriptions(t, end, serve, offset = 10000) {
+  storage.clear();
+  globalThis.document = { hidden: false };
+  globalThis.S = { blind: null };
+  t.after(() => {
+    delete globalThis.document;
+    delete globalThis.S;
+    storage.clear();
+  });
+  const ctx = { clock: end + offset, reads: [] };
+  t.mock.method(Date, "now", () => ctx.clock);
+  t.mock.method(globalThis, "fetch", async url => {
+    const q = new URL(url).searchParams, frame = q.get("interval");
+    const stop = Number(q.get("endTime")) + 1, width = AtlasConfluence.spans[frame];
+    ctx.reads.push([frame, stop]);
+    const rows = Array.from({ length: 150 }, (_, i) => {
+      const start = stop - (150 - i) * width;
+      return [start, 100, 101, 99, 100, 10, start + width - 1];
+    });
+    return serve(frame, rows, ctx) ?? Response.json(rows);
+  });
+  for (const side of ["l", "h"])
+    await api("me/alerts", {
+      instrument: "BTCUSDT", side, frame: "15m", mode: "confluence", change: "all",
+      quiet: [0, 0], zone: "UTC", repeat: false, cooldown: 1,
+    });
+  ctx.checks = async () => (await api("me/alerts")).rules.map(r => r.check);
+  return ctx;
+}
+
+test("a transient first read failure is shared until both subscriptions can retry", async t => {
+  const end = Date.UTC(2024, 8, 20);
+  let failed = false;
+  const ctx = await pairedSubscriptions(t, end, frame => {
+    if (frame === "1h" && !failed) {
+      failed = true;
+      return new Response(null, { status: 503 });
+    }
+  });
+  await Trial.poll();
+  assert.equal(ctx.reads.length, 3);
+  const pending = { pending: true, end: null };
+  assert.deepEqual(await ctx.checks(), [pending, pending]);
+  ctx.clock += 59999;
+  await Trial.poll();
+  assert.equal(ctx.reads.length, 3);
+  ctx.clock++;
+  await Trial.poll();
+  assert.equal(ctx.reads.length, 6);
+  const ready = { pending: false, end };
+  assert.deepEqual(await ctx.checks(), [ready, ready]);
+  assert.deepEqual((await api("me/inbox")).messages, []);
+});
+
+test("a resumed rule listed first shares the pending rule's fresh history", async t => {
+  const end = Date.UTC(2024, 8, 21);
+  let missing = true;
+  const ctx = await pairedSubscriptions(t, end, (frame, rows) => {
+    if (frame === "4h" && missing) rows.pop();
+  });
+  await Trial.poll();
+  const [first] = (await api("me/alerts")).rules;
+  assert.ok(first.check.pending);
+  await api("me/alerts", { id: first.id, enabled: false }, first.revision);
+  await api("me/alerts", { id: first.id, enabled: true }, first.revision + 1);
+  missing = false;
+  ctx.clock += 60000;
+  const capture = t.mock.method(AtlasSubscription, "capture");
+  await Trial.poll();
+  const ready = { pending: false, end };
+  assert.deepEqual(await ctx.checks(), [ready, ready]);
+  assert.equal(capture.mock.callCount(), 1);
+  assert.equal(ctx.reads.length, 6);
+  assert.deepEqual((await api("me/inbox")).messages, []);
+});
+
+test("a resumed subscription cannot shorten another rule's retry delay", async t => {
+  const end = Date.UTC(2024, 8, 23);
+  const ctx = await pairedSubscriptions(t, end, (frame, rows, state) => {
+    if (frame === "1h" && state.reads.length <= 3)
+      return new Response(null, { status: 503 });
+  });
+  await Trial.poll();
+  const [first] = (await api("me/alerts")).rules;
+  await api("me/alerts", { id: first.id, enabled: false }, first.revision);
+  await api("me/alerts", { id: first.id, enabled: true }, first.revision + 1);
+  ctx.clock += 59999;
+  await Trial.poll();
+  const ready = { pending: false, end };
+  assert.deepEqual(await ctx.checks(), [ready, { pending: true, end: null }]);
+  assert.equal(ctx.reads.length, 4);
+  ctx.clock++;
+  await Trial.poll();
+  assert.deepEqual(await ctx.checks(), [ready, ready]);
+  assert.equal(ctx.reads.length, 7);
+  assert.deepEqual((await api("me/inbox")).messages, []);
+});
+
+test("crossing a 15m close during a read keeps one cutoff until the next poll", async t => {
+  const end = Date.UTC(2024, 8, 22), span = AtlasSubscription.span;
+  const ctx = await pairedSubscriptions(t, end, (_frame, _rows, state) => {
+    state.clock = end + span + AtlasSubscription.grace;
+  }, span - 1);
+  await Trial.poll();
+  const previous = { pending: false, end };
+  assert.deepEqual(await ctx.checks(), [previous, previous]);
+  assert.equal(ctx.reads.length, 3);
+  await Trial.poll();
+  const next = { pending: false, end: end + span };
+  assert.deepEqual(await ctx.checks(), [next, next]);
+  assert.equal(ctx.reads.length, 4);
+  assert.deepEqual(ctx.reads.at(-1), ["15m", end + span]);
+});
+
+test("inbox versions ignore invalid volume and gaps strictly beyond each close", async (t) => {
+  const item = (await api("me/watchlists")).groups[0].items.find(x => x.id === "BTCUSDT");
+  const from = 1728000000000, interval = { from, t: from + 900000 };
+  let tail = "clean";
+  let calls = 0;
+  t.mock.method(globalThis, "fetch", async url => {
+    const q = new URL(url).searchParams, frame = q.get("interval");
+    const end = Number(q.get("endTime")) + 1, width = AtlasConfluence.spans[frame];
+    calls++;
+    const bar = (start, volume) => [start, 100, 101, 99, 100, volume, start + width - 1];
+    const rows = Array.from({ length: 150 }, (_, i) => bar(end - (150 - i) * width, 10));
+    if (tail === "volume") rows.push(bar(end, null));
+    if (tail === "gap") rows.push(bar(end + width, 10));
+    return Response.json(rows);
+  });
+  const check = () => AtlasSubscription.history(item, interval, (frame, before) =>
+    Trial.handle("GET", "/api/v1/bars?" + new URLSearchParams({
+      instrument_id: item.id, frame, before,
+    }), undefined, { "Cache-Control": "no-cache" }));
+  const original = await check();
+  for (tail of ["volume", "gap"]) {
+    calls = 0;
+    const result = await check();
+    assert.equal(calls, 4);
+    for (const side of ["before", "after"]) {
+      assert.deepEqual(result[side].base, original[side].base);
+      for (const part of result[side].parts) {
+        assert.equal(part.rows.length, 150);
+        assert.equal(part.rows.at(-1).end, part.end);
+      }
+    }
+  }
+});
+
+test("blind replay excludes a straddling month but validates timestamps and in-range data", async t => {
+  const jan = Date.UTC(2024, 0, 1), feb = Date.UTC(2024, 1, 1), mar = Date.UTC(2024, 2, 1);
+  const rows = [[jan, 2, 3, 1, 2, 0, feb - 1], [feb, null, 3, 1, 2, 1, mar - 1]];
+  t.mock.method(globalThis, "fetch", async () => Response.json(rows));
+  const replay = (cutoff, digest) => api("me/replay", { instrument: "ETHUSDT", frame: "1M", cutoff, digest });
+  const exact = await replay(feb);
+  assert.equal(exact.cutoff, feb);
+  assert.equal(exact.bars.length, 1);
+  assert.deepEqual(await replay(feb + 86400000), exact);
+  await assert.rejects(replay(mar), /价格/);
+  await assert.rejects(replay(jan), /完整柱/);
+  rows[1][6] = mar;
+  // The whole month now shares a boundary. Reopen the note for a fresh read.
+  await assert.rejects(replay(feb, exact.digest), /周期/);
+});
+
+test("an invalid historical cutoff never falls back to a live request", async t => {
+  const fetch = t.mock.method(globalThis, "fetch", async () => Response.json([]));
+  for (const cutoff of [undefined, null, 0, -1, 1.5, NaN, "bad", Date.now() + 60000]) {
+    await assert.rejects(api("me/replay", {
+      instrument: "ETHUSDT", frame: "15m", cutoff,
+    }), /截止时间/);
+  }
+  for (const before of ["", "0", "bad", "-1", "1.25", "0x10", "1e5", "9007199254740992"])
+    await assert.rejects(api("bars?instrument_id=ETHUSDT&frame=15m&before=" + before), /截止时间/);
+  assert.equal(fetch.mock.callCount(), 0);
+});
+
 test("inbox rechecks see repairs and revisions immediately without duplicating windows", async (t) => {
   const item = (await api("me/watchlists")).groups[0].items.find(x => x.id === "ETHUSDT");
   const from = 1728000000000, interval = { from, t: from + 900000 };
@@ -467,87 +800,156 @@ test("an older REST reply cannot refresh a stale push or override a newer one", 
 });
 
 // Exercise the actual panel actions and trial cache without a browser or network.
+function confluencePanel(t, history, end) {
+  const C = AtlasConfluence, span = C.spans["15m"];
+  let now = end + (history ? 4 * span : 10000), missing = "4h", close = 100;
+  const calls = [];
+  const rows = (frame, until, price) => {
+    const width = C.spans[frame];
+    return Array.from({ length: 150 }, (_, i) => {
+      const start = until - (150 - i) * width;
+      return [start, price, price, price, price, 10, start + width - 1];
+    });
+  };
+  t.mock.method(Date, "now", () => now);
+  t.mock.method(globalThis, "fetch", async url => {
+    const q = new URL(url).searchParams, f = q.get("interval");
+    const until = Number(q.get("endTime")) + 1;
+    calls.push([f, until]);
+    const data = rows(f, until, close);
+    if (f === missing) data.pop();
+    return Response.json(data);
+  });
+  const pane = {
+    frame: "15m", status: "ok",
+    rows: AtlasFeed.history(rows("15m", end, 98), "15m", now)
+      .map(r => ({ ...r, end: r.t + span })),
+  };
+  const S = { current: { id: "BTCUSDT", code: "BTCUSDT", provider: "binance", step: 0.1 },
+    epoch: 1, version: 1, panes: [pane], cursor: history ? end - span : null };
+  const el = { append() {}, replaceChildren() {}, addEventListener() {} };
+  const dialog = { ...el, open: false };
+  let html, recheck;
+  const ui = runInNewContext(readFileSync(new URL(
+    "../service/atlas_service/static/confluence-ui.js", import.meta.url
+  ), "utf8") + "\nConfluenceUI", {
+    AtlasConfluence: C, S, Date, dialog, window: el, DOMException,
+    document: { ...el, createElement: () => ({}) },
+    $: id => ["cfLayer", "cfChart"].includes(id) ? null : el,
+    first: () => pane, can: () => true, esc: String, axisTime: String,
+    setTimeout() {}, clearTimeout() {}, closePanel() {},
+    query: args => new URLSearchParams(args).toString(),
+    api: (path, body, method = "GET", headers) =>
+      Trial.handle(method, "/api/v1/" + path, body, headers),
+    panel(title, content, actions) {
+      dialog.open = true;
+      html = content;
+      recheck = actions.find(a => a?.[0] === "重新核对")?.[1];
+    },
+  });
+  const follow = () => ui.follow(pane.rows, pane.rows.length - 1);
+  return {
+    S, pane, calls, follow, ui, span,
+    get html() { return html; },
+    recheck: () => recheck(),
+    advance(ms) { now += ms; },
+    update(frame, price) { missing = frame; close = price; },
+    async repaint(ms) { now += ms; follow(); await ui.open(); },
+  };
+}
+
+test("a new 15m close does not restart the failed 4h window's cooldown", async t => {
+  const end = 1730160000000 + 3 * 86400000;
+  const ctx = confluencePanel(t, false, end);
+  ctx.advance(ctx.span - 40000); // Start 30 seconds before the next close.
+  await ctx.repaint(0);
+  ctx.update(null, 107);
+  await ctx.repaint(31000); // The new 15m response is already confirmed.
+  assert.deepEqual(ctx.calls, [["1h", end], ["4h", end], ["15m", end + ctx.span]]);
+  assert.match(ctx.html, /共振标注已暂停/);
+  await ctx.repaint(29000);
+  assert.deepEqual(ctx.calls.slice(3), [["4h", end]]);
+  assert.match(ctx.html, /<strong>107<\/strong>/);
+});
+
+test("confluence rechecks a provisional 15m close without delaying the pending 4h retry", async t => {
+  const end = Date.UTC(2025, 1, 10);
+  const ctx = confluencePanel(t, false, end);
+  ctx.advance(ctx.span - 40000);
+  await ctx.repaint(0);
+  ctx.update(null, 107);
+  await ctx.repaint(30000); // The request starts exactly at the new close.
+  const recent = ["15m", end + ctx.span];
+  assert.deepEqual(ctx.calls, [["1h", end], ["4h", end], recent]);
+  assert.match(ctx.html, /共振标注已暂停/);
+  ctx.update(null, 109);
+  await ctx.repaint(30000);
+  assert.deepEqual(ctx.calls.slice(3), [recent, ["4h", end]]);
+  assert.match(ctx.html, /<strong>109<\/strong>/);
+  assert.doesNotMatch(ctx.html, /<strong>107<\/strong>/);
+});
+
 for (const history of [false, true]) {
-  test(`manual confluence recheck bypasses pane and REST caches (${history ? "cursor" : "live"})`, async t => {
-    const C = AtlasConfluence, end = 1730160000000, span = C.spans["15m"];
-    let now = end + (history ? 4 * span : 10000), missing = "4h", close = 100;
-    const calls = [];
-    const rows = (frame, until, price) => {
-      const width = C.spans[frame];
-      return Array.from({ length: 150 }, (_, i) => {
-        const start = until - (150 - i) * width;
-        return [start, price, price, price, price, 10, start + width - 1];
-      });
-    };
-    t.mock.method(Date, "now", () => now);
-    t.mock.method(globalThis, "fetch", async url => {
-      const q = new URL(url).searchParams, f = q.get("interval");
-      const until = Number(q.get("endTime")) + 1;
-      calls.push([f, until]);
-      const data = rows(f, until, close);
-      if (f === missing) data.pop();
-      return Response.json(data);
-    });
-    const pane = {
-      frame: "15m", status: "ok",
-      rows: AtlasFeed.history(rows("15m", end, 98), "15m", now)
-        .map(r => ({ ...r, end: r.t + span })),
-    };
-    const S = { current: { id: "BTCUSDT", code: "BTCUSDT", provider: "binance", step: 0.1 },
-      epoch: 1, version: 1, panes: [pane], cursor: history ? end - span : null };
-    const el = { append() {}, replaceChildren() {}, addEventListener() {} };
-    const dialog = { ...el, open: false };
-    let html, recheck;
-    const ui = runInNewContext(readFileSync(new URL(
-      "../service/atlas_service/static/confluence-ui.js", import.meta.url
-    ), "utf8") + "\nConfluenceUI", {
-      AtlasConfluence: C, S, Date, dialog, window: el, DOMException,
-      document: { ...el, createElement: () => ({}) },
-      $: id => ["cfLayer", "cfChart"].includes(id) ? null : el,
-      first: () => pane, can: () => true, esc: String, axisTime: String,
-      setTimeout() {}, clearTimeout() {}, closePanel() {},
-      query: args => new URLSearchParams(args).toString(),
-      api: (path, body, method = "GET", headers) =>
-        Trial.handle(method, "/api/v1/" + path, body, headers),
-      panel(title, content, actions) {
-        dialog.open = true;
-        html = content;
-        recheck = actions.find(a => a?.[0] === "重新核对")?.[1];
-      },
-    });
-    const follow = () => ui.follow(pane.rows, pane.rows.length - 1);
+  const mode = history ? "cursor" : "live";
+  test(`automatic confluence repair only retries the failed window (${mode})`, async t => {
+    const end = 1730160000000 + (history ? 2 : 1) * 86400000;
+    const ctx = confluencePanel(t, history, end);
+    await ctx.repaint(0);
+    assert.match(ctx.html, /共振标注已暂停/);
+    assert.deepEqual(ctx.calls, [["1h", end], ["4h", end]]);
+    await ctx.repaint(59999);
+    assert.equal(ctx.calls.length, 2);
+    await ctx.repaint(1);
+    assert.deepEqual(ctx.calls.slice(2), [["4h", end]]);
+    assert.match(ctx.html, /共振标注已暂停/);
+    ctx.update(null, 104);
+    await ctx.repaint(59999);
+    assert.equal(ctx.calls.length, 3);
+    await ctx.repaint(1);
+    assert.deepEqual(ctx.calls.slice(3), [["4h", end]]);
+    assert.match(ctx.html, /<strong>98<\/strong>/);
+    await ctx.repaint(15001);
+    assert.equal(ctx.calls.length, 4);
+  });
+
+  test(`manual confluence recheck bypasses pane and REST caches (${mode})`, async t => {
+    const C = AtlasConfluence, end = 1730160000000;
+    const ctx = confluencePanel(t, history, end);
+    const { calls, S, pane, span, follow, ui, recheck } = ctx;
     follow();
     await ui.open();
-    assert.match(html, /共振标注已暂停/);
+    assert.match(ctx.html, /共振标注已暂停/);
     assert.deepEqual(calls.map(c => c[0]), ["1h", "4h"]);
-    missing = false;
+    ctx.update(null, 100);
     await recheck();
-    assert.match(html, /<strong>100<\/strong>/);
+    assert.match(ctx.html, /<strong>100<\/strong>/);
     assert.deepEqual(calls.slice(2), C.frames.map(f => [f, C.boundary(f, end)]));
     assert.equal(pane.rows.at(-1).c, 98);
-    now += span;
-    close = 103;
+    ctx.advance(span);
+    ctx.update(null, 103);
     const pending = recheck();
     follow(); // A chart repaint at a new 15m boundary must not supersede the recheck.
     await pending;
-    assert.match(html, /<strong>103<\/strong>/);
+    assert.match(ctx.html, /<strong>103<\/strong>/);
     const cutoff = history ? end : end + span;
     assert.deepEqual(calls.slice(5), C.frames.map(f => [f, C.boundary(f, cutoff)]));
-    missing = "15m";
+    ctx.update("15m", 103);
     await recheck();
-    assert.match(html, /共振标注已暂停/);
-    assert.doesNotMatch(html, /cf-summary/);
-    // Automatic retry may use the REST cache, but not a pane contradicted by it.
-    now += 15001;
-    follow();
-    await ui.open();
-    assert.match(html, /共振标注已暂停/);
+    assert.match(ctx.html, /共振标注已暂停/);
+    assert.doesNotMatch(ctx.html, /cf-summary/);
+    // Never fall back to the loaded pane contradicted by a failed recheck.
+    await ctx.repaint(15001);
+    assert.match(ctx.html, /共振标注已暂停/);
     assert.equal(calls.length, 11);
-    missing = false;
+    ctx.update(null, 106);
+    await ctx.repaint(44999);
+    assert.deepEqual(calls.slice(11), [["15m", cutoff]]);
+    assert.match(ctx.html, /<strong>106<\/strong>/);
+    assert.equal(pane.rows.at(-1).c, 98);
     const late = recheck();
     S.epoch++;
     await late;
-    assert.doesNotMatch(html, /cf-summary/);
+    assert.doesNotMatch(ctx.html, /cf-summary/);
   });
 }
 
@@ -609,7 +1011,7 @@ test("personal stream discards invalid candles and accepts the next valid close"
   const bars = [];
   feed.onmessage = e => bars.push(JSON.parse(e.data).bar);
   const send = (patch, E = end) => feed.socket.onmessage({
-    data: JSON.stringify({ data: { e: "kline", s: "BTCUSDT", E,
+    data: JSON.stringify({ stream: "btcusdt@kline_15m", data: { e: "kline", s: "BTCUSDT", E,
       k: { s: "BTCUSDT", i: "15m", t: start, T: end - 1, o: 1, h: 2, l: 1,
         c: 2, v: "0", x: true, ...patch } } }),
   });
@@ -623,8 +1025,214 @@ test("personal stream discards invalid candles and accepts the next valid close"
   assert.equal(bars[0].closed, true);
 });
 
+// Isolate the real discovery, combined stream and quote cache from other tests.
+function personalFeed(extra = [], time = 1728000900000) {
+  const requests = [], sockets = [], heartbeats = [];
+  const instruments = ["BTC", "LINK", "LTC"].map(baseAsset => ({
+    baseAsset, symbol: baseAsset + "USDT", pair: baseAsset + "USDT",
+    underlyingType: "COIN", contractType: "PERPETUAL", status: "TRADING",
+    quoteAsset: "USDT", filters: [{ filterType: "PRICE_FILTER", tickSize: "0.01" }],
+  }));
+  const env = {
+    AtlasInstruments, AtlasFeed, URL, URLSearchParams, Response, AbortController,
+    Date: class extends Date { static now() { return time; } },
+    location: { href: "https://test.invalid/" },
+    window: {}, document: { addEventListener() {} }, $: () => ({}),
+    localStorage: { getItem: () => JSON.stringify({ extra }) },
+    TrialMarket: { install() {} }, setInterval() {}, clearTimeout() {},
+    setTimeout(fn, ms) { if (ms === 25000) heartbeats.push(fn); },
+    WebSocket: class { constructor(url) { sockets.push(url); } close() {} },
+    async fetch(url) {
+      requests.push(url);
+      if (!url.endsWith("/exchangeInfo")) throw Error("unexpected request");
+      return Response.json({ symbols: instruments });
+    },
+  };
+  const source = path => readFileSync(new URL(path, import.meta.url), "utf8");
+  runInNewContext(source("../perps.js") + "\n" + source("./local.js"), env);
+  const trial = env.Trial;
+  trial.install();
+  function open(id, frame = "15m") {
+    const feed = new trial.Feed("/live?instrument_id=" + id + "&frame=" + frame);
+    const messages = [], receive = feed.socket.onmessage;
+    feed.onmessage = e => messages.push(JSON.parse(e.data));
+    const send = (stream, data) => receive({ data: JSON.stringify({ stream, data }) });
+    const trade = (patch = {}) => send(id.toLowerCase() + "@aggTrade", {
+      e: "aggTrade", s: id, E: time, T: time, a: 1, m: false, p: "12.5", q: "1", ...patch,
+    });
+    const candle = (E, patch = {}) => {
+      const t = patch.t ?? time;
+      send(id.toLowerCase() + "@kline_" + frame, {
+        e: "kline", s: id, E,
+        k: { s: id, i: frame, t, T: AtlasFeed.next(t, frame) - 1,
+          o: 10, h: 14, l: 9, c: 11, v: "10", x: false, ...patch },
+      });
+    };
+    return { feed, send, trade, candle, messages };
+  }
+  return { env, open, requests, sockets, heartbeats, time, perps: env.AtlasPerps,
+    ready: () => new Promise(resolve => setImmediate(resolve)),
+    get: path => trial.handle("GET", "/api/v1/" + path) };
+}
+
+test("a searched perpetual gets live trades without enrolling the entire directory", async () => {
+  const ctx = personalFeed();
+  await ctx.ready();
+  const { items } = await ctx.get("instruments?q=LINK");
+  assert.equal(items[0].id, "LINKUSDT");
+  const { trade, messages, send } = ctx.open(items[0].id);
+  send("linkusdt@aggTrade", { e: "other", s: "LINKUSDT", E: ctx.time });
+  assert.equal(ctx.perps.has("LINKUSDT.P"), false);
+  trade();
+  assert.equal(messages.length, 1);
+  assert.equal(messages[0].quote.quality, "push");
+  assert.equal((await ctx.get("quotes?instrument_id=LINKUSDT")).quotes.LINKUSDT.price, 12.5);
+  assert.equal(ctx.perps.has("LTCUSDT.P"), false);
+  assert.equal(ctx.requests.length, 1);
+  assert.deepEqual(ctx.sockets, [
+    "wss://fstream.binance.com/market/stream?streams=linkusdt@aggTrade/linkusdt@kline_15m",
+  ]);
+});
+
+test("restored contracts wait for live verification and use the same connection afterwards", async () => {
+  const ctx = personalFeed([["LINKUSDT.P", {}], ["GONEUSDT.P", {}]]);
+  const link = ctx.open("LINKUSDT"), gone = ctx.open("GONEUSDT");
+  const bar = (connection, s) => connection.send(s.toLowerCase() + "@kline_15m", {
+    e: "kline", s, E: ctx.time, k: {
+      s, i: "15m", t: ctx.time - 900000, T: ctx.time - 1, o: 1, h: 2, l: 1, c: 2, v: 0, x: true,
+    },
+  });
+  bar(link, "LINKUSDT");
+  link.trade();
+  assert.equal(link.messages.length, 0);
+  await ctx.ready();
+  gone.trade();
+  bar(gone, "GONEUSDT");
+  assert.equal(gone.messages.length, 0);
+  link.trade({ st: "1" });
+  bar(link, "LINKUSDT");
+  assert.equal(link.messages.length, 2);
+  assert.equal(link.messages[1].bar.closed, true);
+  assert.equal(ctx.sockets.length, 2);
+});
+
+test("wrong stream, invalid contract type and future events never refresh the main feed", () => {
+  const { open, time, heartbeats } = personalFeed();
+  const { send, trade, messages } = open("BTCUSDT");
+  const stream = "btcusdt@kline_15m";
+  const data = { e: "kline", s: "BTCUSDT", E: time, k: {
+    s: "BTCUSDT", i: "15m", t: time - 900000, T: time - 1,
+    o: 1, h: 2, l: 1, c: 2, v: "0", x: true,
+  }};
+  for (const other of [undefined, "ethusdt@kline_15m", "btcusdt@kline_1h", "btcusdt@aggTrade"])
+    send(other, data);
+  for (const st of [true, [1], "01", null, 2]) {
+    send(stream, { ...data, st });
+    trade({ st });
+  }
+  send(stream, { ...data, E: time + 5001 });
+  assert.equal(messages.length, 0);
+  assert.equal(heartbeats.length, 1);
+  send(stream, { ...data, E: time + 5000, st: 1 });
+  trade({ st: "1" });
+  assert.equal(messages.length, 2);
+  assert.equal(heartbeats.length, 3);
+});
+
+test("a forming candle never rolls back on stale, duplicate or shrinking updates", () => {
+  const { open, time, heartbeats } = personalFeed();
+  const { candle, messages } = open("BTCUSDT");
+  candle(time + 100);
+  candle(time + 99, { c: 9, v: 12 });
+  candle(time + 100, { c: 10, v: 12 });
+  candle(time + 300, { c: 12, v: "9.9" });
+  candle(time + 400, { c: 12, v: null });
+  // Invalid events must not advance the comparison time or the heartbeat.
+  candle(time + 200, { c: 13, v: "10.5" });
+  assert.deepEqual(messages.map(m => m.bar.c), [11, 13]);
+  assert.equal(heartbeats.length, 3);
+});
+
+test("live candles must match the selected interval and their event time", () => {
+  const { open, time, heartbeats } = personalFeed();
+  const { candle, messages } = open("BTCUSDT");
+  const t = time - 900000;
+  candle(time - 2, { t, x: true }); // Event predates the inclusive close.
+  candle(time - 1); // Event predates the open.
+  candle(time + 200, { t: time + 1 }); // Correct duration, wrong boundary.
+  assert.equal(heartbeats.length, 1);
+  candle(time - 1, { t, x: true });
+  candle(time, { v: 0 });
+  assert.deepEqual(messages.map(m => [m.bar.t, m.bar.closed]), [[t, true], [time, false]]);
+});
+
+test("weekly and monthly updates respect UTC calendar boundaries including leap years", () => {
+  for (const [frame, start, end] of [
+    ["1w", Date.UTC(2024, 1, 26), Date.UTC(2024, 2, 4)],
+    ["1M", Date.UTC(2024, 1, 1), Date.UTC(2024, 2, 1)],
+  ]) {
+    const ctx = personalFeed([], end);
+    const { candle, messages } = ctx.open("BTCUSDT", frame);
+    candle(end - 2, { t: start + 86400000 });
+    candle(end - 1, { t: start + 1 });
+    candle(end, { t: start, x: true });
+    candle(end, { t: end, v: 0 });
+    assert.deepEqual(messages.map(m => m.bar.t), [start, end]);
+    assert.equal(messages[0].bar.end, end);
+    assert.equal(ctx.heartbeats.length, 3);
+  }
+});
+
+test("a late preceding close cannot rewind the new candle or reopen the old one", () => {
+  const { open, time, heartbeats } = personalFeed();
+  const { candle, messages, trade } = open("BTCUSDT");
+  const t = time - 900000;
+  candle(time - 10, { t });
+  candle(time + 80, { v: 1 });
+  candle(time - 5, { t, c: 10 });
+  candle(time, { t, x: true, c: 12 });
+  candle(time, { t, x: true, c: 12 });
+  candle(time + 10, { t, x: false, c: 9 });
+  candle(time + 20, { v: 2, c: 9 });
+  trade();
+  candle(time + 90, { v: 3, c: 13 });
+  assert.deepEqual(messages.map(m => m.bar?.c ?? m.quote.price), [11, 11, 12, 12.5, 13]);
+  assert.equal(heartbeats.length, 6);
+});
+
+test("a same-time final close wins, and a later correction still reaches dispute checks", () => {
+  const { open, time } = personalFeed();
+  const { candle, messages, feed } = open("BTCUSDT");
+  const t = time - 900000;
+  candle(time - 1, { t });
+  candle(time - 1, { t, x: true });
+  candle(time, { t, x: true, c: 12 });
+  candle(time - 1, { t, x: true, c: 11 });
+  assert.deepEqual(messages.map(m => [m.bar.c, m.bar.closed]), [[11, false], [11, true], [12, true]]);
+  feed.close();
+  const next = open("BTCUSDT");
+  next.candle(time - 1, { t, x: true });
+  assert.equal(next.messages.length, 1);
+});
+
+test("a queued callback from a closed stream cannot replace the active trade or restart timers", async () => {
+  const ctx = personalFeed();
+  const old = ctx.open("BTCUSDT");
+  let errors = 0;
+  old.feed.onerror = () => errors++;
+  old.feed.close();
+  const current = ctx.open("BTCUSDT");
+  current.trade();
+  ctx.heartbeats[0]();
+  old.trade({ p: "99", T: ctx.time + 1 });
+  assert.equal(errors, 0);
+  assert.equal(old.messages.length, 0);
+  assert.equal(ctx.heartbeats.length, 3);
+  assert.equal((await ctx.get("quotes?instrument_id=BTCUSDT")).quotes.BTCUSDT.price, 12.5);
+});
+
 // Drive the personal watchlist through its real list events and socket callbacks.
-function watchMarket(size) {
+function watchMarket(size, snapshots = []) {
   let clock = 1800000000000, tick, requests = 0;
   const links = [], fields = new Map(), handlers = {};
   const ids = Array.from({ length: size }, (_, i) => "T" + String(i).padStart(3, "0") + "USDT");
@@ -662,7 +1270,7 @@ function watchMarket(size) {
     setInterval(fn) { tick = fn; return 1; }, clearInterval() { tick = null; },
     visibleStocks: () => items.filter(i => !i.hidden), fmt: String, esc: String,
   });
-  market.install(async () => { requests++; return []; });
+  market.install(async () => { requests++; return snapshots; });
   function filter(matches = ids) {
     for (const b of items) b.hidden = !matches.includes(b.dataset.instrument);
     handlers["atlas-list"]();
@@ -739,4 +1347,772 @@ test("a group change drops removed contracts even during reconnect cooldown", ()
   assert.equal(links.length, 2);
   assert.deepEqual(links[1].ids, ["BTCUSDT", ...ids.slice(90)]);
   assert.equal($("count-up").textContent, "0");
+});
+
+test("only active streams update the watchlist or extend the socket heartbeat", () => {
+  const { $, ids, links, advance } = watchMarket(100);
+  const link = links[0];
+  assert.ok(!link.ids.includes(ids[75]));
+  advance(29000);
+  link.sendTick(ids[75], 11);
+  advance(1000);
+  assert.equal($("count-missing").textContent, "100");
+  assert.ok(link.closed);
+  links[1].sendTick(ids[0], 11);
+  advance(1000);
+  assert.equal($("count-up").textContent, "1");
+});
+
+test("a snapshot-shaped socket frame cannot update a subscribed row", () => {
+  const { $, ids, links, advance } = watchMarket(1);
+  links[0].onmessage({data: JSON.stringify({...day, symbol: ids[0]})});
+  advance(1000);
+  assert.equal($("count-missing").textContent, "1");
+  links[0].sendTick(ids[0], 9);
+  advance(1000);
+  assert.equal($("count-down").textContent, "1");
+});
+
+test("snapshot responses reject nested push data and still cover non-streamed symbols", async () => {
+  const symbol = "T075USDT";
+  const forged = { symbol, stream: "t075usdt@miniTicker", data: {...packet.data, s: symbol} };
+  const { $, links } = watchMarket(100, [forged, {...day, symbol, lastPrice: 9}]);
+  assert.ok(!links[0].ids.includes(symbol));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal($("count-down").textContent, "1");
+  assert.equal($("count-up").textContent, "0");
+});
+
+test("equal-time snapshots keep the first reading until a push or newer snapshot arrives", () => {
+  const book = new Map(), wanted = new Set([day.symbol]);
+  const put = row => TrialMarket.accept(book, TrialMarket.decode(row, now), wanted);
+  assert.ok(put(day));
+  assert.equal(put({...day, lastPrice: 9}), false);
+  assert.equal(book.get(day.symbol).percent, 10);
+  assert.ok(put({...packet, data: {...packet.data, c: "9"}}));
+  assert.equal(book.get(day.symbol).percent, -10);
+  assert.equal(put(day), false);
+  assert.ok(put({...day, closeTime: now + 1}));
+});
+
+test("miniTicker contract type does not accept boolean or array coercion", () => {
+  for (const st of [true, [1], "01", 2, null])
+    assert.equal(TrialMarket.decode({...packet, data: {...packet.data, st}}, now), undefined);
+  for (const st of [1, "1"])
+    assert.ok(TrialMarket.decode({...packet, data: {...packet.data, st}}, now));
+});
+
+// Drive both saved-signal entry points through the real trial history cache.
+function storedSignal(t, start = 1740000000000) {
+  const minute = 60000, now = start + 220 * minute;
+  t.mock.method(Date, "now", () => now);
+  const item = { id:"BTCUSDT", code:"BTCUSDT", provider:"binance", step:0.01,
+    available:true, actions:["bars", "derive", "store"] };
+  const raw = Array.from({length:200}, (_, i) => {
+    const price = i < 171 ? 100 + Math.sin(i * 0.3) * 2 : i < 176 ? 108 : 93;
+    const at = start + i * minute;
+    return [at, price, price+1, price-1, price, 10, at+minute-1];
+  });
+  const bars = AtlasFeed.history(raw, "1m").map(r => ({...r, end:r.t+minute}));
+  const record = AtlasReview.collect(bars, {tick:item.step}).records.find(r=>r.kind==="up" && r.i===171);
+  assert.ok(record);
+  const S = {version:1, epoch:1, current:item}, calls=[], panels=[];
+  t.mock.method(globalThis, "fetch", async url => {
+    calls.push(new URL(url).searchParams);
+    return Response.json(raw);
+  });
+  const hooks = {
+    api: (path, body, method="GET", headers) =>
+      Trial.handle(method, "/api/v1/" + path, body, headers),
+    version: AtlasReview.version,
+  };
+  const events = {addEventListener(){}};
+  const env = {
+    S, modalID:0, choices:{"1m":"1分"}, Date, window:events, dialog:{...events, open:true},
+    AtlasReview:{...AtlasReview, version:(...args)=>hooks.version(...args)},
+    all:()=>[item], query:args=>new URLSearchParams(args).toString(),
+    api:(...args)=>hooks.api(...args), fmt:String, time:String, esc:String,
+    panel(title, html) { panels.push(html); },
+    $:id=>id==="reviewScreen" ? null : {lastElementChild:{previousElementSibling:{}}},
+    ResizeObserver:class {observe(){} disconnect(){}},
+  };
+  const ui = runInNewContext(readFileSync(new URL(
+    "../service/atlas_service/static/review-ui.js", import.meta.url
+  ),"utf8")+"\nSignalReview", env);
+  return {env, hooks, calls, panels, bars, raw, record, item,
+    open:(origin="档案 v1")=>ui.stored(item.id,"1m",record,origin,()=>{})};
+}
+
+test("saved signal rechecks detect an immediate correction, merge pending reads and recover", async t => {
+  const {open, calls, panels, raw, record} = storedSignal(t);
+  const original = structuredClone(record);
+  await open();
+  assert.match(panels[0], /档案 v1/);
+  assert.equal(+calls[0].get("endTime"), record.confirmed + 12*60000 - 1);
+  raw[171][5] = 80; // confirmed volume ratio no longer matches the archived proof
+  await assert.rejects(open("提醒"), /历史已变化/);
+  assert.equal(panels.length, 1);
+  raw[171][5] = 10;
+  await Promise.all([open(), open("提醒")]);
+  assert.equal(calls.length, 3);
+  assert.equal(panels.length, 2);
+  assert.match(panels[1], /提醒/);
+  assert.deepEqual(record, original);
+});
+
+test("saved signal refuses a different response identity before comparing evidence", async t => {
+  const {hooks, open, panels, bars} = storedSignal(t);
+  for (const wrong of [{instrument_id:"ETHUSDT"},{frame:"1h"}]) {
+    hooks.api = async()=>({bars, quality:"ok", authz_version:1, ...wrong});
+    await assert.rejects(open(), /标的或周期/);
+  }
+  assert.equal(panels.length, 0);
+});
+
+test("saved signal version stops at the requested end even if more history arrives", async t => {
+  const {hooks, open, bars, record, panels} = storedSignal(t);
+  hooks.api = async()=>({bars, quality:"ok", authz_version:1});
+  let end;
+  hooks.version = async rows=>{end=rows.at(-1).end; return "ok";};
+  await open();
+  assert.equal(end, record.confirmed + 12*60000);
+  assert.equal(panels.length, 1);
+});
+
+test("saved signal cannot open after authorization changes while computing the version", async t => {
+  const {env, hooks, open, panels} = storedSignal(t);
+  hooks.version = async()=>{env.S.version++; return "ok";};
+  await open();
+  assert.equal(panels.length, 0);
+});
+
+test("saved signal rejects invalid proof times without fetching and fails closed on missing quality", async t => {
+  const {open, hooks, calls, record, panels, bars} = storedSignal(t);
+  const {confirmed} = record;
+  for (const value of [record.t, String(confirmed), NaN, Date.now()+1]) {
+    record.confirmed = value;
+    await assert.rejects(open(), /时刻无效/);
+  }
+  assert.equal(calls.length, 0);
+  record.confirmed = confirmed;
+  hooks.api = async()=>({bars, authz_version:1});
+  await assert.rejects(open(), /尚未核对/);
+  assert.equal(panels.length, 0);
+});
+
+test("recent saved signals stop at request time and drop responses after action removal", async t => {
+  const {open, hooks, record, item, panels, bars} = storedSignal(t);
+  const now = record.confirmed + 3*60000;
+  t.mock.method(Date, "now", () => now);
+  hooks.api = async path=>{
+    assert.doesNotMatch(path, /before=/);
+    return {bars, quality:"ok", authz_version:1};
+  };
+  await open();
+  assert.match(panels[0], /max="3"/);
+  hooks.api = async()=>{
+    item.actions = ["bars","store"];
+    return {bars, quality:"ok", authz_version:1};
+  };
+  await open("提醒");
+  assert.equal(panels.length, 1);
+});
+
+// Each case has a fresh request cache and clock. No exchange traffic.
+function limitedReview() {
+  const start = Date.UTC(2026, 0, 1), pending = [];
+  let now = start;
+  const env = {
+    AtlasInstruments, AtlasFeed, URLSearchParams, AbortSignal,
+    Date: class extends Date { static now() { return now; } },
+    localStorage: { getItem: () => null },
+    fetch: () => new Promise(resolve => pending.push(resolve)),
+  };
+  runInNewContext(readFileSync(new URL("./local.js", import.meta.url), "utf8"), env);
+  const read = (frame = "15m") => env.Trial.handle("GET",
+    "/api/v1/bars?instrument_id=BTCUSDT&frame=" + frame + "&before=" + start,
+    undefined, { "Cache-Control": "no-cache" });
+  return { start, pending, read, at(ms) { now = start + ms; } };
+}
+
+async function checkResume(ctx, ms) {
+  const count = ctx.pending.length;
+  ctx.at(ms - 1);
+  const early = ctx.read("4h");
+  assert.equal(ctx.pending.length, count);
+  await assert.rejects(early, /限制访问.*1 秒/);
+  ctx.at(ms);
+  const both = Promise.all([ctx.read(), ctx.read()]);
+  assert.equal(ctx.pending.length, count + 1);
+  ctx.pending[count](Response.json([[ctx.start - 900000, 2, 3, 1, 2, 5, ctx.start - 1]]));
+  for (const result of await both) assert.equal(result.bars[0].end, ctx.start);
+}
+
+test("review honors Retry-After seconds from receipt across frames", async () => {
+  const ctx = limitedReview(), first = ctx.read();
+  ctx.at(2500);
+  ctx.pending[0](new Response(null, { status: 429, headers: { "Retry-After": "120" } }));
+  await assert.rejects(first, /429.*120 秒/);
+  await checkResume(ctx, 122500);
+});
+
+test("review honors an HTTP-date ban and a late 429 cannot shorten it", async () => {
+  const ctx = limitedReview(), first = ctx.read(), second = ctx.read("1h");
+  const date = new Date(ctx.start + 180000).toUTCString();
+  ctx.pending[0](new Response(null, { status: 418, headers: { "Retry-After": date } }));
+  await assert.rejects(first, { status: 503 });
+  ctx.at(5100);
+  ctx.pending[1](new Response(null, { status: 429, headers: { "Retry-After": "65" } }));
+  await assert.rejects(second, /429.*175 秒/);
+  await checkResume(ctx, 180000);
+});
+
+test("missing, malformed, expired and short limits keep the one-minute floor", async () => {
+  for (const value of [null, "1e5", "-20", "99999999999999999", "12", "Wed, 31 Dec 2025 12:00:00 GMT"]) {
+    const ctx = limitedReview(), first = ctx.read();
+    ctx.pending[0](new Response(null, { status: 429, headers: value ? { "Retry-After": value } : {} }));
+    await assert.rejects(first, { status: 503 });
+    await checkResume(ctx, 60000);
+  }
+});
+
+test("a late regional refusal cannot reset a longer review cooldown", async () => {
+  const ctx = limitedReview(), first = ctx.read(), second = ctx.read("1h");
+  ctx.pending[0](new Response(null, { status: 429, headers: { "Retry-After": "180" } }));
+  await assert.rejects(first, { status: 503 });
+  ctx.at(2000);
+  ctx.pending[1](new Response(null, { status: 451 }));
+  await assert.rejects(second, /地区/);
+  await checkResume(ctx, 180000);
+});
+
+// Keep exchange cooldowns and subscription state local to each case.
+async function limitedSubscriptions() {
+  const end = 1728000000000, span = 900000;
+  let saved;
+  const ctx = { end, span, clock: end + 10000, reads: [], error: null };
+  const env = {
+    AtlasInstruments, AtlasFeed, AtlasSubscription, AtlasConfluence,
+    URLSearchParams, AbortSignal, crypto, document: { hidden: false }, S: {},
+    Date: class extends Date { static now() { return ctx.clock; } },
+    localStorage: { getItem: () => saved, setItem: (_, value) => { saved = value; } },
+    async fetch(url) {
+      const q = new URL(url).searchParams, frame = q.get("interval");
+      const stop = Number(q.get("endTime")) + 1, width = AtlasConfluence.spans[frame];
+      ctx.reads.push([q.get("symbol"), frame, stop]);
+      if (ctx.error && frame === "15m") return new Response(null, ctx.error);
+      return Response.json(Array.from({ length: 210 + (stop - end) / width }, (_, i) => {
+        const start = end - (210 - i) * width;
+        const price = i < 210 ? 100 + Math.sin(i * 0.3) * 2 : 112;
+        return [start, price, price + 1, price - 1, price, 10, start + width - 1];
+      }));
+    },
+  };
+  runInNewContext(readFileSync(new URL("./local.js", import.meta.url), "utf8"), env);
+  const api = (path, b) => env.Trial.handle(b ? "POST" : "GET", "/api/v1/" + path, b);
+  ctx.add = (instrument, side) => api("me/alerts", {
+    instrument, side, frame: "15m", mode: "confluence", change: "loss",
+    quiet: [0, 0], zone: "UTC", repeat: false, cooldown: 1,
+  });
+  ctx.poll = async ms => {
+    ctx.clock += ms;
+    await env.Trial.poll();
+    return JSON.parse(JSON.stringify((await api("me/alerts")).rules));
+  };
+  ctx.inbox = async () => (await api("me/inbox")).messages;
+  ctx.review = () => api("bars?instrument_id=ETHUSDT&frame=15m&before=" + end);
+  await ctx.add("BTCUSDT", "h");
+  await ctx.add("BTCUSDT", "l");
+  return ctx;
+}
+
+test("a 75s exchange limit resumes both rules at expiry and delivers the original loss once", async () => {
+  const c = await limitedSubscriptions();
+  await c.poll(0);
+  c.error = { status: 429, headers: { "Retry-After": "75" } };
+  await c.poll(c.span);
+  c.error = null;
+  await c.poll(60000);
+  for (const rule of await c.poll(14999))
+    assert.deepEqual(rule.check, { end: c.end, pending: true });
+  assert.equal(c.reads.length, 6);
+  assert.equal((await c.inbox()).length, 0);
+  const rules = await c.poll(1);
+  assert.equal(c.reads.length, 9);
+  assert.deepEqual(rules.map(r => r.enabled), [false, true]);
+  await c.poll(12000);
+  const mail = await c.inbox();
+  assert.equal(mail.length, 1);
+  assert.equal(mail[0].sample.from, c.end);
+  assert.equal(mail[0].sample.t, c.end + c.span);
+  assert.equal(mail[0].sample.changes[0].kind, "loss");
+});
+
+test("new rules blocked by a review share its deadline across contracts", async () => {
+  const c = await limitedSubscriptions();
+  c.error = { status: 418, headers: { "Retry-After": "90" } };
+  await assert.rejects(c.review(), { status: 503 });
+  c.error = null;
+  await c.poll(45000);
+  await c.add("ETHUSDT", "h");
+  for (const r of await c.poll(44999)) assert.deepEqual(r.check, { pending: true, end: null });
+  assert.equal(c.reads.length, 1);
+  for (const r of await c.poll(1)) assert.deepEqual(r.check, { pending: false, end: c.end });
+  assert.equal(c.reads.length, 7);
+  assert.equal((await c.inbox()).length, 0);
+});
+
+test("review cooldown overlapping a failed subscription does not reset the next genuine failure timer", async () => {
+  const c = await limitedSubscriptions();
+  c.error = { status: 503 };
+  await c.poll(0);
+  c.clock += 20000;
+  c.error = { status: 429, headers: { "Retry-After": "65" } };
+  await assert.rejects(c.review(), { status: 503 });
+  await c.poll(40000);
+  c.error = { status: 503 };
+  await c.poll(24999);
+  assert.equal(c.reads.length, 4);
+  await c.poll(1);
+  assert.equal(c.reads.length, 7);
+  c.error = null;
+  await c.poll(59999);
+  assert.equal(c.reads.length, 7);
+  for (const r of await c.poll(1)) assert.deepEqual(r.check, { pending: false, end: c.end });
+  assert.equal(c.reads.length, 10);
+});
+
+async function tradeSession() {
+  const ctx = personalFeed();
+  await ctx.ready();
+  let saved;
+  ctx.rest = [];
+  Object.assign(ctx.env, {
+    AbortSignal, crypto, AtlasConfluence, AtlasSubscription, S: {},
+    Date: class extends Date { static now() { return ctx.time; } },
+    localStorage: { getItem: () => saved, setItem: (_, value) => { saved = value; } },
+    fetch: async url => {
+      assert.match(url, /trades\?symbol=BTCUSDT&limit=1$/);
+      ctx.rest.push(url);
+      return Response.json([ctx.row]);
+    },
+  });
+  ctx.quote = async () => (await ctx.get("quotes?instrument_id=BTCUSDT")).quotes.BTCUSDT;
+  return ctx;
+}
+
+test("a late push cannot roll back a snapshot or extend the connection heartbeat", async () => {
+  const c = await tradeSession();
+  c.row = { time: c.time, price: "101" };
+  const { trade, messages } = c.open("BTCUSDT");
+  assert.equal((await c.quote()).price, 101);
+  trade({ T: c.time - 1, p: "98" });
+  trade({ T: c.time, p: "99", a: 2 });
+  assert.equal(messages.length, 0);
+  assert.equal(c.heartbeats.length, 1);
+  assert.equal((await c.quote()).quality, "snapshot");
+  trade({ T: c.time + 1, p: "102", a: 3 });
+  assert.equal((await c.quote()).price, 102);
+  assert.equal(messages.length, 1);
+  assert.equal(c.heartbeats.length, 2);
+  assert.equal(c.rest.length, 1);
+});
+
+test("an older snapshot cannot replace a newer snapshot or renew its freshness", async () => {
+  const c = await tradeSession(), start = c.time;
+  c.row = { price: "101", time: start };
+  await c.quote();
+  c.time += 2501;
+  c.row = { price: "102", time: c.time };
+  assert.equal((await c.quote()).price, 102);
+  c.time += 2501;
+  c.row = { price: "98", time: start };
+  assert.equal((await c.quote()).price, 102);
+  c.time = start + 2501 + 15000;
+  assert.equal((await c.quote()).quality, "snapshot");
+  c.time++;
+  const stale = await c.quote();
+  assert.equal(stale.quality, "stale");
+  assert.equal(stale.t, start + 2501);
+  assert.equal(c.rest.length, 4);
+});
+
+for (const mode of ["up_price", "down_price"]) {
+  test(mode + " ignores same-millisecond reversals before polling even across reconnects", async () => {
+    const c = await tradeSession(), trial = c.env.Trial;
+    const [before, after] = mode === "up_price" ? ["99", "101"] : ["101", "99"];
+    await trial.handle("POST", "/api/v1/me/alerts", {
+      instrument: "BTCUSDT", mode, price: 100, frame: "15m",
+      quiet: [0, 0], zone: "UTC", repeat: false, cooldown: 1,
+    });
+    const first = c.open("BTCUSDT");
+    first.trade({ p: before });
+    await trial.poll();
+    first.trade({ T: c.time + 1, p: before, a: 2 });
+    first.feed.close();
+    const second = c.open("BTCUSDT", "1h");
+    second.trade({ T: c.time + 1, p: after, a: 3 });
+    await trial.poll();
+    assert.equal((await c.get("me/inbox")).messages.length, 0);
+    assert.equal((await c.get("me/alerts")).rules[0].enabled, true);
+    second.trade({ T: c.time + 2, p: after, a: 4 });
+    await trial.poll();
+    await trial.poll();
+    const mail = (await c.get("me/inbox")).messages;
+    assert.equal(mail.length, 1);
+    assert.equal(mail[0].sample.t, c.time + 2);
+    assert.equal((await c.get("me/alerts")).rules[0].enabled, false);
+    assert.equal(c.rest.length, 0);
+  });
+}
+
+for (const mode of ["up_price", "down_price"]) {
+  test(mode + " uses a fresh trade received while a failing snapshot was in flight", async () => {
+    const c = await tradeSession(), trial = c.env.Trial;
+    const [before, after] = mode === "up_price" ? ["99", "101"] : ["101", "99"];
+    await trial.handle("POST", "/api/v1/me/alerts", {
+      instrument: "BTCUSDT", mode, price: 100, frame: "15m",
+      quiet: [0, 0], zone: "UTC", repeat: false, cooldown: 1,
+    });
+    const { trade } = c.open("BTCUSDT");
+    trade({ p:before });
+    await trial.poll();
+    c.time += 12000;
+    let finish;
+    c.env.fetch = () => new Promise((resolve, reject) => {
+      finish = mode === "up_price" ? () => resolve(new Response(null, {status:502}))
+        : () => reject(new TypeError("offline"));
+    });
+    const pending = trial.poll();
+    trade({ E:c.time, T:c.time, p:after, a:2 });
+    finish();
+    await pending;
+    await trial.poll();
+    const mail = (await c.get("me/inbox")).messages;
+    assert.equal(mail.length,1);
+    assert.equal(mail[0].sample.t,c.time);
+    assert.equal(mail[0].sample.price,+after);
+    assert.equal((await c.get("me/alerts")).rules[0].enabled,false);
+  });
+}
+
+test("failed trade reads never reuse an old, unrelated or expired push or bypass a refusal", async () => {
+  for (const kind of ["old","other","expired","limited","denied","malformed"]) {
+    const c = await tradeSession(), {trade} = c.open("BTCUSDT");
+    trade();
+    c.time += 12000;
+    let finish;
+    c.env.fetch = () => new Promise(resolve => { finish = resolve; });
+    const pending = c.quote();
+    const send = kind === "other" ? c.open("LTCUSDT").trade : trade;
+    if (kind !== "old") send({ E:c.time, T:c.time, p:"13", a:2 });
+    if (kind === "expired") c.time += 15001;
+    const status = {limited:429, denied:403, malformed:200}[kind] ?? 502;
+    finish(Response.json([], {status}));
+    await assert.rejects(pending, e => e.status === (kind === "malformed" ? 422 : 503));
+  }
+});
+
+// Exercise the actual blind replay controls with a fixed exchange clock.
+function replayControls(available, frame = "15m", start = Date.UTC(2026, 0, 1)) {
+  const source = readFileSync(new URL("../service/atlas_service/static/panels.js", import.meta.url), "utf8");
+  const pane = { frame, rows: [{ t: start - 1, end: start }], display: { result: { events: [] } } };
+  const S = { epoch: 1, current: { id: "BTCUSDT", provider: "binance" },
+    blind: { cutoff: start, digest: "locked", note: "note" } };
+  const ctx = { S, pane, start, now: start + available * 900000 + 1000, requests: [], tips: [], panels: [] };
+  const env = {
+    S, first: () => pane, controls() {}, render() { ctx.paint?.(); }, modalID: 0, esc: String,
+    AtlasReview, fmt: n => n.toFixed(2), time: String,
+    confirm: () => true, tip: msg => ctx.tips.push(msg),
+    panel: (title, html) => ctx.panels.push(title + html),
+    Date: class extends Date { static now() { return ctx.now; } },
+    async api(path, { cutoff }) {
+      assert.equal(path, "me/replay");
+      ctx.requests.push(cutoff);
+      if (cutoff > ctx.now) throw Error("future cutoff");
+      if (ctx.failure) throw ctx.failure;
+      if (ctx.page) return { cutoff, digest: String(cutoff), bars: ctx.page(cutoff) };
+      return ctx.reply ?? { cutoff, digest: String(cutoff), bars: [{ t: cutoff - 1, end: cutoff }] };
+    },
+  };
+  runInNewContext(source.slice(source.indexOf("async function replayAt("),
+    source.indexOf("async function notesPanel(")), env);
+  return Object.assign(ctx, { next: env.advanceReplay, reveal: env.reveal, openPanel() { env.modalID++; } });
+}
+
+test("blind reveal stops at the last confirmed close and reports partial or empty windows", async () => {
+  for (const n of [0, 3, 10, 12]) {
+    const c = replayControls(n), count = Math.min(n, 10);
+    await c.reveal();
+    assert.equal(c.requests.length, count);
+    assert.equal(c.S.blind.cutoff, c.start + count * 900000);
+    assert.equal(c.panels.length, 1);
+    assert.ok(c.panels[0].includes(count + "/10"));
+    assert.equal(c.S.blind.note, "note");
+  }
+});
+
+test("blind step waits for Binance confirmation across leap February without refetching the locked page", async () => {
+  const c = replayControls(0, "1M", Date.UTC(2024, 1, 1));
+  const next = Date.UTC(2024, 2, 1);
+  c.now = next + 999;
+  await c.next();
+  assert.equal(c.requests.length, 0);
+  assert.equal(c.S.blind.digest, "locked");
+  assert.equal(c.tips.length, 1);
+  c.now++;
+  await c.next();
+  assert.deepEqual(c.requests, [next]);
+});
+
+test("blind step cannot replace a locked page with an unchanged or earlier close", async () => {
+  for (const offset of [0, -900000]) {
+    const c = replayControls(2), rows = c.pane.rows;
+    c.reply = { cutoff: c.start + offset, digest: "revised", bars: [] };
+    await c.next();
+    assert.equal(c.S.blind.digest, "locked");
+    assert.equal(c.pane.rows, rows);
+    assert.equal(c.tips.length, 1);
+  }
+});
+
+test("blind reveal discards a late step after exit or switching to another replay", async () => {
+  for (const replacement of [null, { cutoff: Date.UTC(2025, 0, 1), digest: "new" }]) {
+    const c = replayControls(12);
+    const pending = c.reveal();
+    c.S.epoch++;
+    c.S.blind = replacement;
+    await pending;
+    assert.equal(c.S.blind, replacement);
+    assert.equal(c.requests.length, 1);
+    assert.equal(c.panels.length, 0);
+  }
+});
+
+test("blind reveal and manual steps cannot run overlapping ten-bar windows", async () => {
+  const c = replayControls(20);
+  await Promise.all([c.reveal(), c.reveal(), c.next()]);
+  assert.equal(c.requests.length, 10);
+  assert.equal(c.panels.length, 1);
+  await c.next();
+  assert.equal(c.S.blind.cutoff, c.start + 11 * 900000);
+});
+
+test("blind reveal respects a newly opened panel and releases the controls after a read failure", async () => {
+  const c = replayControls(2);
+  const pending = c.reveal();
+  c.openPanel();
+  await pending;
+  assert.equal(c.panels.length, 0);
+  assert.equal(c.S.blind.digest, "locked");
+  c.failure = Error("offline");
+  await assert.rejects(c.next(), /offline/);
+  c.failure = null;
+  await c.next();
+  assert.equal(c.S.blind.cutoff, c.start + 900000);
+});
+
+// Two zones break on the same close. The page rolls by one row on every step.
+function twoZoneReplay(n = 10, down = false) {
+  const c = replayControls(n), span = 900000;
+  const rows = Array.from({ length: 166 }, (_, i) => {
+    const t = c.start + (i - 156) * span;
+    const price = i < 155 ? 100 : i === 155 ? 113 : 107;
+    const high = [65, 75].includes(i) ? 105 : [95, 105].includes(i) ? 110 : price + 1;
+    const close = down ? 200 - price : price;
+    return { t, end: t + span, closed: true, o: close, c: close, v: 10,
+      h: down ? 201 - price : high, l: down ? 200 - high : price - 1 };
+  });
+  c.page = cutoff => rows.filter(r => r.end <= cutoff).slice(-156);
+  c.paint = () => {
+    c.pane.display = { rows: c.pane.rows, result: AtlasEngine.analyse(c.pane.rows, 0.01) };
+  };
+  c.pane.rows = c.page(c.start);
+  c.paint();
+  assert.equal(c.pane.display.result.events.filter(e => AtlasReview.direction(e.kind)).length, 2);
+  c.rows = rows;
+  return c;
+}
+
+for (const down of [false, true]) {
+  test("blind zones keep separate outcomes across rolling " + (down ? "breakdowns" : "breakouts"), async () => {
+    const c = twoZoneReplay(10, down);
+    await c.reveal();
+    const html = c.panels[0], lines = html.split("</p>");
+    const held = lines.find(line => line.includes(down ? "94.36" : "104.36"));
+    const lost = lines.find(line => line.includes(down ? "89.18" : "109.18"));
+    assert.ok(held?.includes("10 根内未失效"));
+    assert.ok(lost?.includes("第 1 根失效"));
+    assert.ok(!held.includes("第 1 根失效") && !lost.includes("10 根内未失效"));
+    assert.equal(c.requests.length, 10);
+  });
+}
+
+test("blind zones never attribute a corrected zone's outcome to the original", async () => {
+  const c = twoZoneReplay();
+  c.rows[95] = { ...c.rows[95], h: 110.25 };
+  await c.reveal();
+  const html = c.panels[0];
+  assert.match(html, /109\.18[^<]*原信号待核/);
+  assert.match(html, /104\.36[^<]*10 根内未失效/);
+  assert.doesNotMatch(html, /第 1 根失效/);
+});
+
+test("blind zones distinguish early failure evidence from a completed window", async () => {
+  const c = twoZoneReplay(3);
+  await c.reveal();
+  assert.match(c.panels[0], /109\.18[^<]*第 1 根失效[^<]*未满窗/);
+  assert.match(c.panels[0], /104\.36[^<]*未满窗/);
+  assert.doesNotMatch(c.panels[0], /10 根内未失效/);
+});
+
+test("blind zones suppress conclusions across a missing Binance candle", async () => {
+  const c = twoZoneReplay();
+  c.rows.splice(130, 1);
+  await c.reveal();
+  assert.match(c.panels[0], /历史待核/);
+  assert.doesNotMatch(c.panels[0], /第 1 根失效|10 根内未失效/);
+});
+
+test("blind zones retain a retest before failure on the tenth close", async () => {
+  const c = twoZoneReplay();
+  c.rows[156] = { ...c.rows[156], l: 105 };
+  c.rows[165] = { ...c.rows[165], c: 103, l: 102 };
+  await c.reveal();
+  assert.match(c.panels[0], /104\.36[^<]*第 1 根回踩守住[^<]*第 10 根失效/);
+  assert.match(c.panels[0], /109\.18[^<]*第 1 根失效/);
+  assert.doesNotMatch(c.panels[0], /10 根内未失效/);
+});
+
+// Exercise the journal actions with independently controlled response order.
+function journalControls() {
+  const source = readFileSync(new URL("../service/atlas_service/static/panels.js", import.meta.url), "utf8");
+  const entries = ["BTCUSDT", "ETHUSDT"].map((instrument, i) => ({
+    id: i + 1, instrument, frame: "15m", cursor: 1000, digest: "saved" + i,
+    updates: [], available: true, revision: 1, tag: "", at: 1000,
+  }));
+  const S = { epoch: 1, current: { id: "BTCUSDT" }, blind: { cutoff: 1000, digest: "saved0" } };
+  const pane = { rows: [{ end: 1000, closed: true }], frame: "15m", status: "ok" };
+  const calls = [], opened = [], cards = [], titles = [];
+  const fields = { notes: { replaceChildren() { cards.length = 0; }, append(row) { cards.push(row); } } };
+  const ctx = { S, pane, entries, calls, opened, titles, cards, fields, closed: 0 };
+  const env = {
+    S, first: () => pane, modalID: 0, esc: String, time: String, localDate: String,
+    btn: (label, action) => ({ label, action }), can: () => false, all: () => [],
+    query: q => q.q, rev: String, tip() {}, prompt: () => "补充", confirm: () => true,
+    $: k => fields[k] ??= { value: "" },
+    document: { createElement: () => ({ actions: {}, append(...buttons) {
+      for (const button of buttons) if (button.label) this.actions[button.label] = button.action;
+    } }) },
+    panel(title, html, buttons) {
+      titles.push(title);
+      ctx.submit = buttons[0]?.[1];
+      return ++env.modalID;
+    },
+    closePanel() { ctx.closed++; env.modalID++; },
+    openSymbol(...args) { opened.push(args); S.epoch++; },
+    api(path, body) {
+      if (path === "me/journal" && !body) return Promise.resolve({ entries });
+      return new Promise((resolve, reject) => calls.push({ path, body, resolve, reject }));
+    },
+  };
+  runInNewContext(source.slice(source.indexOf("async function replayAt("),
+    source.indexOf("async function init()")), env);
+  return Object.assign(ctx, { list: env.notesPanel, save: env.saveNote,
+    close: env.closePanel, restore: i => cards[i].actions["恢复回放"]() });
+}
+
+test("journal restore honors the last selection even if its lookup finishes second", async () => {
+  const c = journalControls();
+  await c.list();
+  const old = c.restore(0), latest = c.restore(1);
+  c.calls[0].resolve({ items: [{ id: "BTCUSDT" }] });
+  await old;
+  assert.equal(c.opened.length, 0);
+  c.calls[1].resolve({ items: [{ id: "ETHUSDT" }] });
+  await latest;
+  assert.equal(c.opened.length, 1);
+  assert.equal(c.opened[0][0].id, "ETHUSDT");
+  assert.equal(c.opened[0][3].digest, "saved1");
+  assert.equal(c.closed, 1);
+});
+
+test("journal restore stops after close, filtering, switching or locking", async () => {
+  for (const leave of [c => c.close(), c => c.fields.word.oninput(),
+      c => c.S.epoch++, c => c.S.locked = true]) {
+    const c = journalControls();
+    await c.list();
+    const loading = c.restore(0);
+    leave(c);
+    c.calls[0].resolve({ items: [{ id: "BTCUSDT" }] });
+    await loading;
+    assert.equal(c.opened.length, 0);
+  }
+});
+
+test("journal restore needs historical evidence and an available instrument", async () => {
+  const c = journalControls();
+  delete c.entries[0].digest;
+  await c.list();
+  assert.equal(c.cards[0].actions["恢复回放"], undefined);
+  const loading = c.restore(1);
+  c.calls[0].resolve({ items: [{ id: "ETHUSDT", available: false }] });
+  await assert.rejects(loading, /原品种/);
+  assert.equal(c.opened.length, 0);
+});
+
+test("journal save cannot lock an unloaded or mismatched replay from an existing note", () => {
+  for (const rows of [[], [{ end: 999, closed: true }], [{ end: 1000, closed: false }]]) {
+    const c = journalControls();
+    c.pane.rows = rows;
+    assert.throws(c.save, /历史/);
+    assert.equal(c.titles.length, 0);
+  }
+});
+
+test("journal save response stays with the original replay and panel", async () => {
+  const c = journalControls();
+  c.save();
+  const pending = c.submit();
+  c.S.blind = { cutoff: 2000, digest: "other" };
+  c.S.epoch++;
+  c.calls[0].resolve({ id: 42 });
+  await pending;
+  assert.equal(c.S.blind.note, undefined);
+  assert.equal(c.closed, 0);
+  c.pane.rows = [{ end: 2000, closed: true }];
+  c.save();
+  const valid = c.submit();
+  assert.equal(c.calls[1].body.digest, "other");
+  c.calls[1].resolve({ id: 43 });
+  await valid;
+  assert.equal(c.S.blind.note, 43);
+  assert.equal(c.closed, 1);
+});
+
+test("journal edits do not reopen the calendar after leaving it", async () => {
+  for (const label of ["补记", "删除"]) {
+    const c = journalControls();
+    await c.list();
+    const pending = c.cards[0].actions[label]();
+    c.close();
+    c.calls[0].resolve({});
+    await pending;
+    assert.equal(c.titles.length, 1);
+  }
+});
+
+test("journal restore ignores superseded errors and stops if historical access is gone", async () => {
+  const c = journalControls();
+  await c.list();
+  const old = c.restore(0), latest = c.restore(1);
+  c.calls[0].reject(Error("offline"));
+  await old;
+  c.calls[1].resolve({ items: [{ id: "ETHUSDT", actions: ["quote"] }] });
+  await assert.rejects(latest, /历史权限/);
+  assert.equal(c.closed, 0);
+  assert.equal(c.opened.length, 0);
+  const retry = c.restore(1);
+  c.calls[2].reject(Error("offline"));
+  await assert.rejects(retry, /offline/);
 });

@@ -20,7 +20,7 @@ for name in [
     copyfile(root / name, out / name)
 for name in ["tools.js", "desk.css", "review.js", "review-ui.js", "confluence.js", "confluence-ui.js", "radar.js", "radar-ui.js", "subscription.js", "subscription-ui.js", "subscription-review.js"]:
     copyfile(src / name, out / name)
-for name in ["local.js", "market.js", "ashare.js", "trial.css"]:
+for name in ["local.js", "market.js", "ashare.js", "trial.css", "layout.js", "layout.css", "t.html", "t.css", "t-ui.js", "t-engine.js", "t-market.js", "t-chart.js"]:
     copyfile(root / "preview" / name, out / name)
 
 
@@ -39,7 +39,32 @@ patch(
             '<meta name="csrf-token" content="{{csrf}}" />',
             '<meta name="referrer" content="no-referrer" />',
         ),
-        ("看盘 · 烛图", "烛图 · 个人体验"),
+        ("看盘 · 烛图", "KLineAtlas · 烛图工作台"),
+        ('</head>', '<link rel="stylesheet" href="./trial.css" /><link rel="stylesheet" href="./layout.css" />\n  </head>'),
+        ('<script src="/desk-assets/panels.js"></script>', '<script src="./layout.js"></script><script src="./panels.js"></script>'),
+        ('>烛图</a', '>KLineAtlas</a'),
+        ('<nav id="nav"></nav>', """<nav id="nav" aria-label="工作台"></nav>
+        <div id="sideTools" role="group" aria-label="侧栏布局" hidden>
+          <button id="showWatch" aria-label="自选栏" aria-controls="watch" title="自选栏"></button>
+          <button id="showRead" aria-label="解读栏" aria-controls="reading" title="解读栏"></button>
+        </div>"""),
+        ('<strong id="symbol"></strong>', '<span id="asset" aria-hidden="true"></span><strong id="symbol"></strong>'),
+        ('<div id="frames" class="row"></div>', """<div id="inspectBar" role="group" aria-label="逐柱查看" hidden>
+            <div class="inspectQuote">
+              <span id="inspectLabel"></span>
+              <div><strong id="inspectPrice"></strong><span id="inspectChange" title="相对本柱开盘价的涨跌幅"></span></div>
+            </div>
+            <button id="prevBar" aria-label="上一根" title="上一根">‹</button>
+            <button id="nextBar" aria-label="下一根" title="下一根">›</button>
+            <button id="resumeBars">回最新</button>
+          </div>
+          <div id="frames" class="row"></div>"""),
+        ('<div class="row ribbon" id="ribbon"></div>', """<div id="toolRow">
+            <div class="row ribbon" id="ribbon"></div>
+            <button id="moreTools" aria-expanded="false" aria-controls="extraTools">更多</button>
+            <div id="extraTools" aria-label="更多图表工具" role="group" hidden></div>
+          </div>"""),
+        ('<h2>图表解读</h2>', '<h2>图表解读</h2><div id="analysisFor"></div>'),
         ("/desk-assets/", "./"),
         ('href="/desk"', 'href="./"'),
         (
@@ -49,11 +74,11 @@ patch(
         ('href="/" id="user"', 'href="#profile" id="user"'),
         (
             '<script src="/static/account.js"></script>',
-            '<link rel="stylesheet" href="./trial.css"><script src="./instruments.js"></script><script src="./feeds.js"></script><script src="./perps.js"></script><script src="./market.js"></script><script src="./ashare.js"></script><script src="./local.js"></script>',
+            '<script src="./instruments.js"></script><script src="./feeds.js"></script><script src="./perps.js"></script><script src="./market.js"></script><script src="./ashare.js"></script><script src="./local.js"></script>',
         ),
         (
             '<div id="origin"></div>',
-            '<div id="origin"></div><div id="day" hidden></div><div id="connection" hidden></div>',
+            '<div id="origin"></div><div id="rangeBox"><div id="day" hidden></div><button id="rangeToggle" aria-expanded="false" aria-controls="day">详情</button></div><div id="connection" hidden></div>',
         ),
         (
             '<div id="items"></div>',
@@ -72,7 +97,10 @@ patch(
     "desk.js",
     [
         ("已同步 · ", "本机 · "),
+        ('b.dataset.instrument = item.id;', 'b.dataset.instrument = item.id;\n    if (item.provider === "binance") b.dataset.asset = item.id.slice(0, -4).slice(0, 4);'),
         ("其他设备", "其他标签页"),
+        ('parent.replaceChildren(...spec.filter(Boolean).map((x) => btn(...x)));',
+         'parent.replaceChildren(...spec.filter(Boolean).map((x) => btn(...x)));\n  AtlasLayout.decorate(parent);'),
     ],
 )
 patch(
@@ -82,7 +110,27 @@ patch(
 patch(
     "plot.js",
     [
-        ('normal && ["筛选", scanPanel]', 'normal && ["A 股", AShare.open], normal && ["筛选", scanPanel]'),
+        ('normal && ["筛选", scanPanel]', 'normal && ["做 T", () => window.open("./t.html", "_blank", "noopener")], normal && ["A 股", AShare.open], normal && ["筛选", scanPanel]'),
+        ('$("info").textContent = [\n      time(r.t),', 'AtlasLayout.barInfo([\n      time(r.t),'),
+        ('].join("  ");\n    if (!derived)', ']);\n    if (!derived)'),
+        ("  S.cursorEnd = t == null ? null : (end ?? null);",
+         "  S.cursorEnd = t == null ? null : (end ?? null);\n  AtlasLayout.inspect();"),
+        ('  root.replaceChildren(...S.panes.map(() => document.createElement("div")));',
+         "  AtlasLayout.preparePanes(root);"),
+        ("      S.historyJump = null;\n      pane.down = e.clientX;\n      pane.when = Date.now();",
+         "      AtlasLayout.beginDrag(pane, e);"),
+        ("      if (e.buttons && !S.pen && Date.now() - pane.when > 200) {",
+         "      if (e.buttons && !S.pen && AtlasLayout.tracing(pane, e)) {"),
+        ("          dx = e.clientX - pane.down;",
+         "          dx = AtlasLayout.endDrag(pane, e);\n        if (dx == null) return;"),
+        ("          Date.now() - pane.when < 900 &&", "          pane.swipe &&"),
+        ("j - Math.round(dx / 5)", "j - Math.round(dx * (plot.end - plot.start + 1) / (plot.right - plot.left))"),
+        ("          S.offset = pane.rows[next]?.t;",
+         "          AtlasLayout.panTo(pane.rows[next]?.t);"),
+        ('  if (e.key === "Escape") return latest();',
+         """  if (e.key === "Escape") return latest();
+  if (!S.blind) return AtlasLayout.step(e.key === "ArrowLeft" ? -1 : 1);"""),
+        ('  $("plots").replaceChildren();', '  AtlasLayout.resetInspect();\n  $("plots").replaceChildren();'),
         ("function controls() {", "function controls() {\n  if (AShare.active()) return AShare.controls();"),
         ("async function update() {", "async function update() {\n  if (AShare.active()) return;"),
         ("async function load(p, earlier = false) {", "async function load(p, earlier = false) {\n  if (AShare.active()) return;"),

@@ -159,3 +159,40 @@ test("distance is measured against the latest completed 15-minute close", () => 
   assert.equal(out.price, 99);
   assert.equal(C.distance(out.nearest[0], 99), 0);
 });
+
+test("perpetual confluence rejects absent, coerced or out-of-range volume", () => {
+  const rows = data("1h");
+  for (const v of [undefined, null, false, true, [], [3], {}, "", " ", "0x03",
+    "1e2", -1, NaN, Infinity, "9".repeat(400), "0." + "0".repeat(350) + "1"]) {
+    rows[35].v = v;
+    assert.throws(() => C.inspect("1h", rows, options), /成交量/);
+  }
+  rows[35].v = null;
+  assert.equal(C.inspect("1h", rows, { ...options, continuous:false }).rows[35].v, null);
+});
+
+test("perpetual OHLC must not pass through implicit comparisons", () => {
+  const rows = data("15m");
+  for (const key of ["o", "h", "l", "c"]) {
+    const n = rows[199][key];
+    rows[199][key] = [n];
+    assert.throws(() => C.inspect("15m", rows, options), /价格/);
+    rows[199][key] = n;
+  }
+});
+
+test("only the retained closed window is validated and decimal inputs stay immutable", () => {
+  const rows = data("4h"), first = rows[0], span = C.spans["4h"];
+  const older = Array.from({length:300}, (_, i) => ({
+    ...first, t:first.t-(300-i)*span, end:first.end-(300-i)*span,
+  }));
+  rows[199] = Object.freeze({ ...rows[199], v:"0.000", c:String(rows[199].c) });
+  const source = [...older, ...rows];
+  for (const r of [source[0], rows[200]])
+    Object.defineProperty(r, "v", { get() { throw Error("outside window"); } });
+  const part = C.inspect("4h", source, options);
+  assert.equal(part.rows.length, 499);
+  assert.equal(part.rows.at(-1).v, 0);
+  assert.equal(part.price, Number(rows[199].c));
+  assert.equal(rows[199].v, "0.000");
+});

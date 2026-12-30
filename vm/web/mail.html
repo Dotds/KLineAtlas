@@ -1,0 +1,8 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>后台提醒 · 烛图</title><link rel="stylesheet" href="./t.css"><link rel="stylesheet" href="./vm.css"></head>
+<body class="vm"><header><a href="/">看盘</a><a href="/t.html">做 T</a><strong>后台提醒</strong><div class="grow"></div><button id="logout">退出此页</button></header>
+<article class="status"><section class="panel"><div class="cap"><h2>邮件投递</h2><button id="refresh">刷新状态</button></div>
+<div id="delivery" role="status">正在核对…</div><div id="channels"></div>
+<p>监测由虚拟机运行。做 T 覆盖全部适用多仓的 5 分、15 分、1 小时和 4 小时周期。记录减仓后仅跟踪该轮选定周期。看盘页的价格、结构和共振提醒也会进入同一邮件队列。</p>
+<p>静默时段只关闭网页弹窗，邮件仍会发出。新规则从首次有效行情建立基准。异常持续 3 分钟及恢复时各提醒一次。SMTP 接受邮件后标记为已提交，请以实际收件情况为准。</p></section>
+<section class="panel"><h2>最近 40 条通知</h2><div id="events"></div></section></article>
+<script src="vm.js"></script><script src="delivery.js"></script></body></html>

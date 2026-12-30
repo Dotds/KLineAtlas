@@ -61,12 +61,19 @@ globalThis.Workbench = (() => {
       rsi: rsi(values, p.rsi),
     };
   }
-  function merge(a, b, step) {
+  function merge(a, b, step, provider) {
     const map = new Map(a.map((r) => [r.t, r]));
     let dispute = false;
     for (const x of b) {
       const prev = map.get(x.t);
       if (prev?.closed && !x.closed) continue;
+      // The live stream and REST have no shared event clock. For a forming
+      // Binance candle, cumulative volume orders updates across reconnects.
+      // Equal volume cannot prove a new trade. Always process final closes.
+      if (
+        provider === "binance" && prev && !x.closed &&
+        Number.isFinite(prev.v) && (!Number.isFinite(x.v) || x.v <= prev.v)
+      ) continue;
       if (prev?.closed && Math.abs(prev.c - x.c) > step + 1e-10) dispute = true;
       map.set(x.t, x);
     }
@@ -87,6 +94,14 @@ globalThis.Workbench = (() => {
     )
       throw Error("文件仅可包含格式和代码，请重新导出");
     return data.codes;
+  }
+  // Direct inspection can follow a forming bar. A linked pane has no
+  // historical snapshot of its unfinished OHLC at the selected close.
+  function linkedPending(row, t, end) {
+    if (!row || t == null) return false;
+    if (!Number.isSafeInteger(end) || end <= t) return true;
+    if (row.t === t && row.end === end) return false;
+    return !row.closed || row.end > Math.min(end, Date.now());
   }
   const locate = (rows, t) => rows.findIndex((r) => r.t <= t && t < r.end);
   // Nearest active zone per side. A wick or a forming close never retires a zone.
@@ -141,6 +156,14 @@ globalThis.Workbench = (() => {
       return best ? [best] : [];
     });
   }
+  // Repainting the same cursor is harmless. A gesture or a different
+  // linked closing time must keep the current view when the read finishes.
+  function pendingJump(state) {
+    const { cursor, cursorEnd, offset } = state;
+    const token = (state.historyJump = {});
+    return () => state.historyJump !== token || state.cursor !== cursor ||
+      state.cursorEnd !== cursorEnd || state.offset !== offset;
+  }
   function matchItem(x, term) {
     return [x.code, x.name].some((v) =>
       String(v ?? "")
@@ -148,5 +171,5 @@ globalThis.Workbench = (() => {
         .includes(term.trim().toUpperCase()),
     );
   }
-  return { studies, defaults, merge, locate, exchange, levels, matchItem };
+  return { studies, defaults, merge, locate, linkedPending, pendingJump, exchange, levels, matchItem };
 })();

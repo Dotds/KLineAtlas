@@ -335,3 +335,33 @@ for (const replaced of [false, true]) {
     assert.equal(syncs, replaced ? 0 : 1);
   });
 }
+
+test("a missing volume cannot create a subscription baseline or a replay revision", async () => {
+  const { sample, d } = await setup();
+  const saved = structuredClone(sample);
+  const pack = Object.fromEntries(AtlasConfluence.frames.map(f => [f, history(f, now)]));
+  pack["4h"].bars[12].v = null;
+  await assert.rejects(S.capture(item, pack, now), /成交量/);
+  await assert.rejects(S.history(item, sample, (f, end) => {
+    const data = history(f, end);
+    if (f === "15m" && end === sample.t) data.bars.at(-1).v = false;
+    return data;
+  }), /成交量/);
+  const repaired = await S.history(item, sample, history);
+  assert.equal(S.compare(sample, d, repaired).status, "same");
+  assert.deepEqual(sample, saved);
+});
+
+test("equivalent decimal forms including zero share the numeric version", async () => {
+  const read = (asText) => S.history(item, interval, (f, end) => {
+    const data = history(f, end);
+    data.bars[5].v = 0;
+    if (asText) for (const r of data.bars) r.v = r.v.toFixed(3);
+    return data;
+  });
+  const numeric = await read(false), decimal = await read(true);
+  for (const side of ["before", "after"]) {
+    assert.ok(numeric[side].base.versions["4h"].hash);
+    assert.deepEqual(decimal[side].base, numeric[side].base);
+  }
+});

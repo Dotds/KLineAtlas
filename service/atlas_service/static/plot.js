@@ -15,6 +15,7 @@ const qualities = {
   push: "推送",
   stale: "过期",
   snapshot: "快照",
+  cached: "缓存",
   gap: "缺口",
   disputed: "数据争议",
   delayed: "固定延迟",
@@ -184,57 +185,94 @@ function controls() {
   ]);
 }
 function latest() {
+  S.historyJump = null;
   S.cursor = null;
   S.offset = null;
   render();
 }
+// A continuous timestamp sequence is insufficient if the previous candle's
+// final update was lost. Backfill up to the first unverified boundary.
+function firstGap(rows) {
+  return rows.findIndex((r, i) => i > 0 && (!rows[i - 1].closed || rows[i - 1].end !== r.t));
+}
 async function load(p, earlier = false) {
   const epoch = S.epoch,
+    version = S.version,
     queryArgs = { instrument_id: S.current.id, frame: p.frame };
   if (earlier && p.rows.length) queryArgs.before = p.rows[0].t;
   if (p.loading) return;
+  const active = () =>
+    epoch === S.epoch && !S.locked && !S.blind &&
+    S.current?.id === queryArgs.instrument_id && p.frame === queryArgs.frame;
+  function revoke() {
+    wipe();
+    if (dialog.open) closePanel();
+    guard(sync);
+  }
+  // Both the initial read and any repair belong to the same authorization
+  // snapshot. Never let an old response discard a newer chart.
+  function accept(data) {
+    if (!active()) return false;
+    if (S.version !== version || data.authz_version !== version || !can("bars")) {
+      revoke();
+      return false;
+    }
+    if (
+      (data.instrument_id != null && data.instrument_id !== queryArgs.instrument_id) ||
+      (data.frame != null && data.frame !== queryArgs.frame)
+    ) {
+      p.status = "unknown";
+      return false;
+    }
+    return true;
+  }
   p.loading = true;
   try {
     const data = await api("bars?" + query(queryArgs));
-    if (epoch !== S.epoch) return;
-    if (data.authz_version !== S.version) {
-      wipe();
-      return;
-    }
-    const merged = util.merge(p.rows, data.bars, S.current.step);
-    const gaps =
-      S.current.provider === "binance" &&
-      merged.rows.some((x, i, a) => i && a[i - 1].end !== x.t);
+    if (!accept(data)) return;
+    // A history response may overlap newer trades already on the chart.
+    const bars = queryArgs.before == null ? data.bars : data.bars.filter(
+      (r) => r?.closed === true && Number.isSafeInteger(r.t) &&
+        Number.isSafeInteger(r.end) && r.t < r.end && r.end <= queryArgs.before,
+    );
+    if (earlier && !bars.length) return;
+    const { step, provider } = S.current;
+    const merged = util.merge(p.rows, bars, step, provider);
+    const gap = provider === "binance" ? firstGap(merged.rows) : -1;
     p.rows = merged.rows;
     p.status = merged.dispute
       ? "disputed"
-      : gaps
+      : gap > 0
         ? "gap"
         : (data.quality ?? "unknown");
     p.session = data.session;
-    if (p.status === "gap" && !earlier) {
-      const i = p.rows.findIndex((x, i, a) => i && a[i - 1].end !== x.t);
-      if (i > 0) {
-        const back = await api(
-          "bars?" + query({ ...queryArgs, before: p.rows[i].t }),
-        );
-        if (epoch !== S.epoch) return;
-        const fix = util.merge(p.rows, back.bars, S.current.step);
-        if (
-          !fix.dispute &&
-          !fix.rows.some((x, j, a) => j && a[j - 1].end !== x.t)
-        ) {
-          p.rows = fix.rows;
-          p.status = "ok";
-        }
+    if (gap > 0 && !merged.dispute && !earlier && data.quality === "ok") {
+      const before = p.rows[gap].t;
+      const back = await api("bars?" + query({ ...queryArgs, before }));
+      if (
+        !accept(back) ||
+        p.status !== "gap" ||
+        back.quality !== "ok" ||
+        !Array.isArray(back.bars) ||
+        back.bars.some((r) =>
+          r?.closed !== true ||
+          !Number.isSafeInteger(r.t) ||
+          !Number.isSafeInteger(r.end) ||
+          r.t >= r.end ||
+          r.end > before
+        )
+      )
+        return;
+      const fix = util.merge(p.rows, back.bars, step, provider);
+      if (!fix.dispute && firstGap(fix.rows) === -1) {
+        p.rows = fix.rows;
+        p.status = "ok";
       }
     }
   } catch (e) {
-    if (epoch !== S.epoch) return;
-    if (e.status === 403) {
-      p.rows = [];
-      p.status = "暂无权限";
-    } else if (earlier) tip(e.message);
+    if (!active()) return;
+    if (e.status === 401 || e.status === 403) revoke();
+    else if (earlier) tip(e.message);
     else p.status = "offline";
   } finally {
     p.loading = false;
@@ -261,12 +299,17 @@ async function update() {
           const d = await api(
             "quotes?" + query({ instrument_id: S.current.id }),
           );
-          if (
-            epoch === S.epoch &&
-            d.authz_version === S.version &&
-            (S.quote?.t || 0) <= d.quotes[S.current.id].t
-          )
-            S.quote = { ...d.quotes[S.current.id], session: d.session };
+          if (epoch !== S.epoch || d.authz_version !== S.version) return;
+          const next = d.quotes[S.current.id];
+          if (!Number.isSafeInteger(next.t) || next.t <= 0 || next.t < (S.quote?.t || 0)) return;
+          // A poll can echo a trade from a now-closed socket. Only the
+          // current feed's message handler may restore live status.
+          if (S.current.provider === "binance" && next.quality === "push") {
+            if (next.t === S.quote?.t) return;
+            S.quote = { ...next, quality: "cached", session: d.session };
+          } else {
+            S.quote = { ...next, session: d.session };
+          }
         } catch {
           if (epoch === S.epoch && S.quote?.quality !== "push") S.quote = null;
         }
@@ -292,19 +335,16 @@ async function older() {
   const p = first();
   if (!p || p.loading || !p.rows.length || S.blind) return;
   const anchor = p.rows[0].t,
-    n = p.rows.length;
-  if (!S.offset) S.offset = p.rows.at(-1).t;
+    jumpCancelled = util.pendingJump(S);
   await load(p, true);
-  if (first() !== p) return;
-  if (p.rows.length > n) {
-    tip("已补入 " + (p.rows.length - n) + " 根，可向左翻页");
-    S.offset =
-      p.rows[
-        Math.max(
-          0,
-          p.rows.findIndex((x) => x.t === anchor) + Math.floor(chartSize() / 2),
-        )
-      ].t;
+  if (first() !== p || jumpCancelled()) return;
+  // The live tail can grow or roll over while history is loading.
+  const added = p.rows.findIndex((x) => x.t >= anchor);
+  if (added > 0) {
+    tip("已补入 " + added + " 根，可向左翻页");
+    const edge = Math.min(p.rows.length - 1, added + Math.floor(chartSize() / 2));
+    S.cursor = S.cursorEnd = null;
+    S.offset = p.rows[edge].t;
   }
   render();
 }
@@ -376,7 +416,7 @@ function render() {
     p = first();
   if (
     S.current.provider === "binance" &&
-    ["push", "snapshot"].includes(q?.quality) &&
+    ["push", "snapshot", "cached"].includes(q?.quality) &&
     Date.now() - q.t > 15000
   )
     q.quality = "stale";
@@ -453,6 +493,7 @@ function render() {
       (!k && derived ? overlay(plot, rows, ind) : "") +
       '<span class="paneltag"></span>';
     el.onpointerdown = (e) => {
+      S.historyJump = null;
       pane.down = e.clientX;
       pane.when = Date.now();
       el.setPointerCapture(e.pointerId);
@@ -516,13 +557,25 @@ function locate(t, end) {
       el = $("plots").children[k];
     if (!plot || !el?.querySelector(".guide")) return;
     const i = t == null ? rows.length - 1 : util.locate(rows, t),
-      r = rows[i];
-    el.querySelector(".guide").innerHTML = t == null ? "" : plot.guide(i);
-    el.querySelector(".paneltag").textContent =
-      (k || S.panes.length > 1 ? choices[pane.frame] + "  " : "") +
-      (!r ? "空档" : S.panes.length > 1 ? fmt(r.c) + " " + barVersion(r) : "");
+      r = rows[i],
+      pending = util.linkedPending(r, t, end);
+    el.querySelector(".guide").innerHTML =
+      t == null || pending ? "" : plot.guide(i);
+    const label = el.querySelector(".paneltag");
+    if (S.panes.length > 1) {
+      const value = !r ? "空档" : pending ? "当时未收盘" : fmt(r.c) + " " + barVersion(r);
+      label.textContent = choices[pane.frame] + "  " + value;
+    } else {
+      label.textContent = r ? "" : "空档";
+    }
     if (k) return;
-    ConfluenceUI.follow(rows, i);
+    const validTime = t == null || (Number.isSafeInteger(end) && end > t);
+    ConfluenceUI.follow(rows, validTime ? i : -1);
+    if (pending) {
+      $("info").textContent = "所选时刻，主图这根 K 线尚未收盘";
+      $("evidence").textContent = "请选择前一根已收盘的主图 K 线查看解读";
+      return;
+    }
     if (!r) {
       $("info").textContent = "当前时段没有可核对的柱";
       $("evidence").textContent = "请选择有行情的时段";
@@ -732,7 +785,7 @@ $("plots").onkeydown = (e) => {
     plot.start,
     Math.min(rows.length - 1, i + (e.key === "ArrowLeft" ? -1 : 1)),
   );
-  locate(rows[i].t);
+  locate(rows[i].t, rows[i].end);
 };
 new ResizeObserver(() => {
   if (!S.locked && S.current) render();
@@ -945,6 +998,8 @@ async function indicators() {
 function disconnect() {
   S.feed?.close();
   S.feed = null;
+  if (S.current?.provider === "binance" && S.quote?.quality === "push")
+    S.quote.quality = "offline";
   clearTimeout(S.retry);
   clearTimeout(S.paint);
   S.paint = S.retry = null;
@@ -975,7 +1030,7 @@ function connectLive() {
     }
     if (quote && quote.t >= (S.quote?.t || 0)) S.quote = quote;
     if (bar && can("bars") && p.rows.length) {
-      const combined = util.merge(p.rows, [bar], S.current.step);
+      const combined = util.merge(p.rows, [bar], S.current.step, S.current.provider);
       const prev = p.rows.at(-1);
       if (combined.dispute) p.status = "disputed";
       if (bar.t > prev.end || (bar.t === prev.end && !prev.closed))
@@ -994,7 +1049,6 @@ function connectLive() {
   feed.onerror = () => {
     if (feed !== S.feed) return;
     disconnect();
-    if (S.quote?.quality === "push") S.quote.quality = "offline";
     if (!S.locked) {
       render();
       S.retry = setTimeout(connectLive, 10000);

@@ -43,8 +43,8 @@ globalThis.Trial = (() => {
   function write(d) {
     localStorage.setItem(key, JSON.stringify(d));
   }
-  const fail = (message, status = 422) => {
-    throw Object.assign(Error(message), { status });
+  const fail = (message, status = 422, transient = false) => {
+    throw Object.assign(Error(message), { status, transient });
   };
   const check = (n, h) => {
     if (h["If-Match"] !== '"' + n + '"') fail("内容已变更，请重新打开", 412);
@@ -86,14 +86,33 @@ globalThis.Trial = (() => {
   const requests = new Map(),
     recent = new Map();
   let blocked = 0;
-  async function request(path, ttl = 500, revalidate = false) {
+  function retryDeadline(res, now) {
+    const value = res.headers?.get("Retry-After")?.trim() || "";
+    if (/^\d+$/.test(value)) {
+      const deadline = now + Number(value) * 1000;
+      return Number.isSafeInteger(deadline) ? deadline : 0;
+    }
+    // Date.parse alone accepts non-HTTP values such as signed numbers.
+    const date = Date.parse(value);
+    return Number.isFinite(date) && new Date(date).toUTCString() === value ? date : 0;
+  }
+  function limited(now, status) {
+    const left = Math.ceil((blocked - now) / 1000);
+    const code = status ? "（" + status + "）" : "";
+    const message = "币安暂时限制访问" + code + "，请在 " + left + " 秒后重试";
+    throw Object.assign(Error(message), { status: 503, retryAt: blocked });
+  }
+  async function request(path, ttl) {
+    return (await requestEntry(path, ttl)).body;
+  }
+  async function requestEntry(path, ttl = 500, revalidate = false) {
     // A review must not compare the original alert with its own cached response.
     // Keep in-flight deduplication and the exchange cooldown even on retry.
     if (revalidate) recent.delete(path);
-    const cached = recent.get(path);
-    if (cached && cached.until > timeMS()) return cached.body;
+    const cached = recent.get(path), started = timeMS();
+    if (cached && cached.started <= started && cached.until > started) return cached;
     if (requests.has(path)) return requests.get(path);
-    if (blocked > timeMS()) fail("币安暂时限制访问，请稍后重试", 503);
+    if (blocked > started) limited(started);
     const job = (async () => {
       try {
         const res = await fetch("https://fapi.binance.com/fapi/v1/" + path, {
@@ -103,22 +122,32 @@ globalThis.Trial = (() => {
           signal: AbortSignal.timeout(8500),
         });
         if (!res.ok) {
-          if ([418, 429, 403, 451].includes(res.status))
-            blocked = timeMS() + 60000;
+          if ([418, 429, 403, 451].includes(res.status)) {
+            // Concurrent frame requests may finish in any order.
+            const now = timeMS();
+            blocked = Math.max(blocked, now + 60000);
+            if (res.status === 418 || res.status === 429) {
+              blocked = Math.max(blocked, retryDeadline(res, now));
+              limited(now, res.status);
+            }
+          }
           fail(
             [403, 451].includes(res.status)
               ? "当前网络或地区无法访问币安合约行情"
               : "币安暂未返回数据（" + res.status + "）",
             503,
+            res.status >= 500,
           );
         }
         const body = await res.json();
+        const entry = { body, started, until: timeMS() + ttl };
         if (recent.size > 90) recent.delete(recent.keys().next().value);
-        recent.set(path, { body, until: timeMS() + ttl });
-        return body;
+        recent.set(path, entry);
+        return entry;
       } catch (e) {
         if (e.status) throw e;
-        fail("无法连接币安合约行情，请检查网络后重试", 503);
+        fail("无法连接币安合约行情，请检查网络后重试", 503,
+          ["TypeError", "TimeoutError"].includes(e.name));
       }
     })();
     requests.set(path, job);
@@ -136,11 +165,32 @@ globalThis.Trial = (() => {
       fail("当前合约不可用");
   }
   const trades = new Map();
+  // One clock per contract across snapshots, live streams and reconnects.
+  // Keep the first observation at a given millisecond, just like price alerts.
+  function rememberTrade(id, next, now) {
+    const last = trades.get(id);
+    if (last && last.t <= now + 5000 && last.t >= next.t) return last;
+    trades.set(id, next);
+    return next;
+  }
   async function quote(id) {
     valid(id);
     const hit = trades.get(id), started = timeMS();
-    if (hit && hit.t <= started + 5000 && started - hit.t < 10000) return hit;
-    const rows = await request("trades?symbol=" + id + "&limit=1", 2500);
+    if (hit?.quality === "push" && hit.t <= started + 5000 && started - hit.t < 10000)
+      return hit;
+    let rows;
+    try {
+      rows = await request("trades?symbol=" + id + "&limit=1", 2500);
+    } catch (error) {
+      // A transport failure must not erase a crossing already observed on
+      // the live stream. Never recycle the pre-request sample or a refusal.
+      const live = trades.get(id), now = timeMS();
+      if (
+        error.transient && live?.quality === "push" &&
+        live.t > (hit?.t ?? 0) && live.t <= now + 5000 && now - live.t <= 15000
+      ) return live;
+      throw error;
+    }
     const raw = Array.isArray(rows) && rows.length === 1 && rows[0];
     const now = timeMS();
     if (
@@ -151,19 +201,33 @@ globalThis.Trial = (() => {
       raw.time > now + 5000
     )
       fail("成交价待核对");
-    // A push can arrive while REST is in flight. Compare exchange timestamps,
-    // then age the winner without reviving a cached push on a late response.
-    const push = trades.get(id);
-    const latest = push && push.t >= raw.time && push.t <= now + 5000
-      ? push
-      : {
-          price: Number(raw.price),
-          t: raw.time,
-          clock: "trade",
-          basis: "last",
-          quality: "snapshot",
-        };
+    // A newer push may have arrived while the snapshot was in flight.
+    const latest = rememberTrade(id, {
+      price: Number(raw.price),
+      t: raw.time,
+      clock: "trade",
+      basis: "last",
+      quality: "snapshot",
+    }, now);
     return now - latest.t > 15000 ? { ...latest, quality: "stale" } : latest;
+  }
+  const barLimit = 499, closeGrace = 1000;
+  function historyCutoff(ms) {
+    if (!Number.isSafeInteger(ms) || ms <= 0 || ms > timeMS())
+      fail("请选择有效的历史截止时间");
+    return ms;
+  }
+  // Request only complete periods, so an unfinished candle cannot displace
+  // the oldest row when the journal saves the actual close as its cursor.
+  function replayBoundary(frame, cutoff) {
+    const t = Math.min(cutoff, timeMS() - closeGrace);
+    if (frame === "1M") {
+      const date = new Date(t);
+      return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1);
+    }
+    const width = AtlasFeed.next(0, frame);
+    const anchor = frame === "1w" ? Date.UTC(1970, 0, 5) : 0; // Monday UTC
+    return anchor + Math.floor((t - anchor) / width) * width;
   }
   async function bars(id, frame, before, revalidate = false) {
     if (csvs.has(id)) {
@@ -178,24 +242,81 @@ globalThis.Trial = (() => {
     }
     valid(id);
     AtlasFeed.next(0, frame);
-    const raw = await request(
+    const entry = await requestEntry(
       "klines?symbol=" +
         id +
         "&interval=" +
         frame +
-        "&limit=499" +
+        "&limit=" + barLimit +
         (before ? "&endTime=" + (before - 1) : ""),
       before ? 90000 : 4000,
       revalidate,
     );
-    if (!raw.length) fail("无该时段历史");
-    const data = AtlasFeed.history(raw, frame)
-      .map((r) => ({ ...r, end: AtlasFeed.next(r.t, frame) }))
-      .filter((r) => !before || r.end <= before);
-    if (!data.length) fail("无更早的完整柱");
-    const quality =
-      !before && data.at(-1).end < timeMS() - 15000 ? "stale" : "ok";
+    const raw = entry.body;
+    if (!Array.isArray(raw) || !raw.length) fail("无该时段历史");
+    // Binance close times are inclusive. Check both timestamps before
+    // excluding a candle, without reading later prices or mutating the cache.
+    const windowRows = before
+      ? raw.filter((row) => {
+          if (!Array.isArray(row)) fail("历史数据不可用");
+          const start = row[0], close = row[6];
+          if (
+            !Number.isSafeInteger(start) || start <= 0 ||
+            !Number.isSafeInteger(close) || close < start ||
+            close >= 8640000000000000 ||
+            close + 1 !== AtlasFeed.next(start, frame)
+          ) fail("K 线周期不符");
+          return close < before;
+        })
+      : raw;
+    if (!windowRows.length) fail("无更早的完整柱");
+    const now = timeMS();
+    const data = AtlasFeed.history(windowRows, frame, now)
+      .map((r) => ({ ...r, end: AtlasFeed.next(r.t, frame) }));
+    // Match AtlasFeed.history's one-second grace. A slow response or cache
+    // hit cannot turn an earlier observation into proof of a final close.
+    const last = data.at(-1), confirmAt = last.end + closeGrace;
+    if (entry.started < confirmAt) {
+      last.closed = false;
+      entry.until = Math.min(entry.until, confirmAt);
+    }
+    const quality = !before && last.end < now - 15000 ? "stale" : "ok";
     return { bars: data, quality, session: "contract", authz_version: 1 };
+  }
+  // The next candle can arrive before the previous one's final update.
+  // Keep their event clocks separate and local to this connection.
+  function candleSequence(frame) {
+    let current, previous;
+    function aligned(t, width) {
+      if (frame === "1M") return AtlasFeed.next(t - 1, frame) === t;
+      if (frame === "1w") return t % 86400000 === 0 && new Date(t).getUTCDay() === 1;
+      return t % width === 0;
+    }
+    return (bar, event) => {
+      if (
+        !aligned(bar.t, bar.end - bar.t) ||
+        event < bar.t ||
+        (bar.closed && event < bar.end - 1)
+      ) return false;
+
+      const late = current && bar.t < current.t;
+      if (late && (!bar.closed || bar.end !== current.t)) return false;
+      const prior = late ? previous : current;
+      if (prior?.t === bar.t) {
+        if (event < prior.event || (prior.closed && !bar.closed)) return false;
+        if (event === prior.event && (prior.closed || !bar.closed)) return false;
+        if (!prior.closed && bar.v < prior.v) return false;
+      }
+
+      const next = { t: bar.t, end: bar.end, closed: bar.closed, v: bar.v, event };
+      if (late) previous = next;
+      else {
+        if (current?.t !== bar.t)
+          previous = current?.end === bar.t ? current : undefined;
+        current = next;
+      }
+      return true;
+    };
   }
   class Feed {
     constructor(url) {
@@ -203,16 +324,16 @@ globalThis.Trial = (() => {
         id = params.get("instrument_id"),
         f = params.get("frame");
       valid(id);
-      const sym = id.toLowerCase();
+      const key = id + ".P", sym = id.toLowerCase();
+      const tradeStream = sym + "@aggTrade", barStream = sym + "@kline_" + f;
+      const acceptCandle = candleSequence(f);
       const socket = (this.socket = new WebSocket(
         "wss://fstream.binance.com/market/stream?streams=" +
-          sym +
-          "@aggTrade/" +
-          sym +
-          "@kline_" +
-          f,
+          tradeStream + "/" + barStream,
       ));
-      const lost = () => this.onerror?.();
+      const lost = () => {
+        if (!this.closed) this.onerror?.();
+      };
       const heartbeat = () => {
         clearTimeout(this.timer);
         this.timer = setTimeout(lost, 25000);
@@ -220,23 +341,35 @@ globalThis.Trial = (() => {
       heartbeat();
       socket.onerror = socket.onclose = lost;
       socket.onmessage = (ev) => {
+        if (this.closed) return;
         try {
           const msg = JSON.parse(ev.data),
-            d = msg.data;
+            d = msg.data,
+            now = timeMS();
           if (
             d?.s !== id ||
             !Number.isSafeInteger(d.E) ||
-            Math.abs(timeMS() - d.E) > 15000 ||
-            (d.st != null && +d.st !== 1)
+            now - d.E > 15000 || d.E > now + 5000 ||
+            ("st" in d && d.st !== 1 && d.st !== "1")
           )
             return;
+          const trade = d.e === "aggTrade" && msg.stream === tradeStream;
+          const candle = d.e === "kline" && msg.stream === barStream;
+          if (!trade && !candle) return;
+          // The watchlist may be restored before exchangeInfo arrives.
+          // Only the exchange directory can admit a non-default contract.
+          if (!AtlasPerps.has(key)) {
+            if (AtlasPerps.lookup(key) !== key) return;
+            AtlasPerps.enroll(key);
+          }
+          if (!AtlasPerps.available(key)) return;
           const out = { version: 1 };
-          if (d.e === "aggTrade") {
-            const packet = AtlasPerps.packet(msg, id + ".P");
+          if (trade) {
+            const packet = AtlasPerps.packet(msg, key, now);
             if (
               !packet ||
               packet.kind !== "trade" ||
-              timeMS() - packet.value.t > 15000
+              now - packet.value.t > 15000
             )
               return;
             out.quote = {
@@ -246,29 +379,30 @@ globalThis.Trial = (() => {
               basis: "last",
               quality: "push",
             };
-            if ((trades.get(id)?.t || 0) > out.quote.t) return;
-            trades.set(id, out.quote);
-          } else if (d.e === "kline") {
+            if (rememberTrade(id, out.quote, now) !== out.quote) return;
+          } else {
             const x = d.k;
             if (
               x.s !== id ||
               x.i !== f ||
               x.T + 1 !== AtlasFeed.next(x.t, f) ||
-              x.t > timeMS() + 5000
+              x.t > now + 5000
             )
               return;
-            if (x.x && x.T >= timeMS()) return;
+            if (x.x && x.T >= now) return;
             out.bar = {
               ...AtlasFeed.binanceBar(x.t, x.o, x.h, x.l, x.c, x.v, x.x),
               end: x.T + 1,
             };
-          } else return;
+            if (!acceptCandle(out.bar, d.E)) return;
+          }
           heartbeat();
           this.onmessage?.({ data: JSON.stringify(out) });
         } catch {}
       };
     }
     close() {
+      this.closed = true;
       clearTimeout(this.timer);
       this.socket.onclose = this.socket.onerror = this.socket.onmessage = null;
       this.socket.close();
@@ -377,14 +511,19 @@ globalThis.Trial = (() => {
       }),
     );
   }
-  async function history(id, f, before) {
-    const data = await bars(id, f, before);
+  async function history(id, f, before, revalidate = false) {
+    const data = await bars(id, f, before, revalidate);
     if (data.quality !== "ok") fail("数据过期，暂停解读");
     const rows = data.bars.filter(
       (r) => r.closed && (!before || r.end <= before),
     );
     if (!rows.length) fail("暂无完整历史");
     return rows;
+  }
+  async function replayDigest(rows) {
+    const bytes = new TextEncoder().encode(JSON.stringify(rows));
+    const hash = await crypto.subtle.digest("SHA-256", bytes);
+    return Array.from(new Uint8Array(hash), n => n.toString(16).padStart(2, "0")).join("");
   }
   async function handle(method, url, b, h = {}) {
     const d = read(),
@@ -436,8 +575,12 @@ globalThis.Trial = (() => {
         authz_version: 1,
         session: "contract",
       };
-    if (path === "bars")
-      return bars(id, frame, Number(q.get("before")), h["Cache-Control"] === "no-cache");
+    if (path === "bars") {
+      const raw = q.get("before");
+      if (raw !== null && !/^\d+$/.test(raw)) fail("历史截止时间无效");
+      const before = raw === null ? undefined : historyCutoff(Number(raw));
+      return bars(id, frame, before, h["Cache-Control"] === "no-cache");
+    }
     if (path === "depth") {
       valid(id);
       const book = await request("depth?symbol=" + id + "&limit=5");
@@ -479,17 +622,24 @@ globalThis.Trial = (() => {
       return entry;
     }
     if (path === "me/replay") {
-      const rows = await history(b.instrument, b.frame, b.cutoff);
-      const digest = Array.from(
-        new Uint8Array(
-          await crypto.subtle.digest(
-            "SHA-256",
-            new TextEncoder().encode(JSON.stringify(rows)),
-          ),
-        ),
-        (n) => n.toString(16).padStart(2, "0"),
-      ).join("");
-      if (b.digest && digest !== b.digest) fail("历史版本已变化，仅能查看原文");
+      const cutoff = historyCutoff(b.cutoff);
+      const file = csvs.has(b.instrument);
+      const before = file ? cutoff : replayBoundary(b.frame, cutoff);
+      if (before <= 0) fail("暂无完整历史");
+      const rows = await history(b.instrument, b.frame, before, !!b.digest);
+      if (b.digest && rows.at(-1).end !== cutoff)
+        fail("历史版本已变化，仅能查看原文");
+      const digest = await replayDigest(rows);
+      if (b.digest && digest !== b.digest) {
+        // Earlier full pages could contain 498 completed bars plus one
+        // forming bar. Restore exactly those 498 only on an exact match.
+        if (!file && rows.length === barLimit) {
+          const original = rows.slice(1);
+          if (await replayDigest(original) === b.digest)
+            return { bars: original, digest: b.digest, cutoff };
+        }
+        fail("历史版本已变化，仅能查看原文");
+      }
       return { bars: rows, digest, cutoff: rows.at(-1).end };
     }
     if (path === "me/journal") {
@@ -606,8 +756,7 @@ globalThis.Trial = (() => {
       if (get)
         return {
           rules: d.alerts.map((a) => {
-            const entry = prior.get(a.id);
-            const last = entry?.revision === a.revision ? entry : null;
+            const last = previous(a);
             return {
               ...a,
               allowed: !!obj(a.instrument),
@@ -688,6 +837,27 @@ globalThis.Trial = (() => {
     generation++;
     prior.clear();
   }
+  function previous(rule) {
+    const entry = prior.get(rule.id);
+    return entry?.revision === rule.revision ? entry : null;
+  }
+  function planSubscriptions(rules) {
+    const ts = timeMS(), cut = AtlasConfluence.boundary("15m", ts);
+    const contracts = new Map(), due = new Map();
+    if (ts < cut + AtlasSubscription.grace) return due;
+    // Plan before the first read. A retry must bypass the 90s cache even
+    // when a newly enabled rule occurs first in the list.
+    for (const rule of rules) {
+      if (rule.mode !== "confluence") continue;
+      const old = previous(rule);
+      if (old?.base?.end >= cut || old?.retry > ts) continue;
+      const batch = contracts.get(rule.instrument) ?? { cut, fresh: false };
+      if (old?.pending) batch.fresh = true;
+      contracts.set(rule.instrument, batch);
+      due.set(rule.id, batch);
+    }
+    return due;
+  }
   async function snapshot(id, cut, fresh) {
     const C = AtlasConfluence;
     const data = await Promise.all(
@@ -703,45 +873,40 @@ globalThis.Trial = (() => {
     );
     return base;
   }
-  async function observe(a, old, seq, retries) {
-    const U = AtlasSubscription,
-      C = AtlasConfluence,
-      ts = timeMS(),
-      cut = C.boundary("15m", ts);
-    if (ts < cut + U.grace || old?.base?.end >= cut || old?.retry > ts) return;
+  async function observe(a, old, seq, batch) {
+    if (!batch) return;
     try {
-      // A failed window can stay cached for 90s, past the 60s retry.
-      // Share the fresh observation (including failure), never the rule state.
-      const key = a.instrument + "/" + cut;
-      if (old?.pending && !retries.has(key))
-        retries.set(key, snapshot(a.instrument, cut, true));
-      const current = await (retries.get(key) ??
-        snapshot(a.instrument, cut, false));
-      return U.evaluate(a, old?.base, current);
-    } catch {
-      if (seq === generation && !S.blind && !document.hidden)
+      // Start lazily to preserve the request rate. Share even rejected reads.
+      batch.read ??= snapshot(a.instrument, batch.cut, batch.fresh);
+      return AtlasSubscription.evaluate(a, old?.base, await batch.read);
+    } catch (error) {
+      if (seq === generation && !S.blind && !document.hidden) {
+        // A local refusal during an existing cooldown isn't another failed
+        // exchange read. Keep the deadline even for newly enabled rules.
+        batch.retry ??= error?.retryAt ?? timeMS() + 60000;
         prior.set(a.id, {
           revision: a.revision,
           base: old?.base,
           pending: true,
-          retry: timeMS() + 60000,
+          retry: batch.retry,
         });
+      }
     }
   }
   async function poll() {
     if (polling || document.hidden || S.blind) return;
     polling = true;
-    const seq = generation,
-      retries = new Map();
+    const seq = generation;
     try {
-      for (const a of read().alerts.filter((x) => x.enabled)) {
+      const rules = read().alerts.filter((x) => x.enabled);
+      const due = planSubscriptions(rules);
+      for (const a of rules) {
         if (seq !== generation || S.blind || document.hidden) break;
         try {
-          const entry = prior.get(a.id),
-            old = entry?.revision === a.revision ? entry : null;
+          const old = previous(a);
           let sample, hit, result;
           if (a.mode === "confluence") {
-            result = await observe(a, old, seq, retries);
+            result = await observe(a, old, seq, due.get(a.id));
             if (!result) continue;
             sample = result.sample;
           } else if ("price" in a) {
@@ -877,7 +1042,7 @@ globalThis.Trial = (() => {
   }
   function profile() {
     panel(
-      "个人体验 · 0.10.0-alpha.9",
+      "个人体验 · 0.10.0-alpha.40",
       '<div class="card tint"><strong>仅保存在这台设备</strong><p>自选、画线、提醒和笔记保存在当前浏览器。没有连接多人账户服务。清理站点数据会移除本机记录。</p></div><p>BTC、黄金和美股相关代码对应币安 USDT 永续合约。无法连接时保留空图，不替换行情。前台提醒依赖网络和当前页面。</p><p>按 ↑ ↓ 切换筛选后的自选。涨跌幅来自合约 24 小时统计，更新时点可能与最新成交不同。鼠标停在榜单上时先固定顺序。</p><p>点「解读」查看关键位，回到「最新」可预填提醒。先核对触发价，再点保存。盲盘期间会暂停行情与提醒。</p><p>用「信号复盘」按区域核查突破、跌破。选择「回看确认」，拖动进度条逐根检查。只统计完整的 10 根收盘柱。</p><p>打开「多周期共振」，对照 15 分钟、1 小时、4 小时的支撑和压力。点价格区间可看两个触点。三周期数据不齐时暂停标注，CSV 与盲盘不参与。</p><p>「共振雷达」可扫描整个自选组，按收盘对比变化。前台跟踪在关闭面板后停止。展开某一行可核对来源、查看 K 线或预填价格提醒。</p><p>点「订阅共振」并保存后，可关闭雷达继续前台核对。切到后台、进入盲盘或刷新后，恢复时从新基准开始。到「提醒」展开站内消息，点「共振复盘」对照变化前后的历史 K 线、周期和触点。点「重新核对」可刷新历史，检查新消息发出后有无修订。</p>',
       [
         ["导入 CSV", importFile],

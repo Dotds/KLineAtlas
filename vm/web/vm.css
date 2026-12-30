@@ -1,0 +1,13 @@
+.vm .status,.vm #login{max-width:830px;margin:30px auto;padding:0 12px}
+.vm #login{max-width:450px;padding:28px;margin-top:13vh}
+.vm #login input,.vm #login .primary{width:100%;margin-top:12px;height:42px}
+.vm #error{color:#ab380b}
+.vm section{padding:22px 24px;margin-bottom:16px}
+.vm p,.vm small{color:#526882;line-height:1.8;margin-top:14px}
+.vm #delivery{font-size:17px;font-weight:600;margin:19px 0 10px}
+.vm #events div,.vm #channels div{padding:12px 0;border-bottom:1px solid #e5eaf2;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.vm #events b{font-size:13px;color:#315de2}
+.vm #events .blocked,.vm #events .uncertain{color:#ae4d14}
+#deliveryLink{font-size:13px;color:#315de2;white-space:nowrap}
+@media(max-width:760px){#deliveryLink{font-size:12px}nav a{padding-inline:5px}header{gap:5px}#help,#options{padding-inline:5px}}
+@media(max-width:380px){.brand{display:none}}
