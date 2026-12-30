@@ -1,5 +1,10 @@
 # 烛图交付记录
 
+## 0.10.0-alpha.41 · 统一发布
+
+以完整的 main 分支为源码发布单位。复审的 SHA-256 清单只覆盖相对上一个 main 的变更文件。构建依赖仓库内已有的共用行情代码、测试与产品资料。请从完整工作副本按 [README](README.md) 运行回归。VM 安装包和浏览器静态包均不携带个人配置。
+
+
 ## 个人工作台 0.10.0-alpha.39 · 实时行情与断线恢复 · 本地候选版
 
 [开发基线 alpha.38](https://github.com/Dotds/KLineAtlas/commit/5bbb6528e97d904630bdf94b7a59f5150c6675c7) · [验收条件](preview/ROADMAP.md) · [体验包](preview/KLineAtlas-Desk.zip) · [本机包](preview/KLineAtlas-CN.zip) · [校验清单](preview/SHA256SUMS)

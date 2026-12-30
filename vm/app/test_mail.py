@@ -32,7 +32,7 @@ class MailTests(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
-        self.path = Path(directory.name) / "mail.json"
+        self.path = Path(directory.name).resolve() / "mail.json"
         self.configure()
         self.connections = []
         self.handshakes = []
@@ -114,6 +114,22 @@ class MailTests(unittest.TestCase):
         self.path.unlink()
         os.mkfifo(self.path, mode=0o600)
         self.check(False)
+
+    def test_parent_link_and_recipient_pin(self):
+        here = self.path.parent
+        link = here / "alias"
+        link.symlink_to(here, target_is_directory=True)
+        self.check(False, ATLAS_CONFIG_DIR=str(link))
+        pin = here / "recipient"
+        pin.write_text(CONFIG["recipient"] + "\n", encoding="ascii")
+        pin.chmod(0o600)
+        self.check(True, ATLAS_PIN=str(pin))
+        self.check(False, ATLAS_PIN=str(link / "recipient"))
+        shortcut = here / "shortcut"
+        shortcut.symlink_to(pin)
+        self.check(False, ATLAS_PIN=str(shortcut))
+        pin.chmod(0o644)
+        self.check(False, ATLAS_PIN=str(pin))
 
     def test_owner_mismatch(self):
         with mock.patch("os.geteuid", return_value=self.path.stat().st_uid + 1):

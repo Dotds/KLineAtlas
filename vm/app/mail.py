@@ -1,6 +1,7 @@
 """Isolated KlineAtlas SMTP helper. One input event, one configured recipient."""
 
 from contextlib import suppress
+from pathlib import Path
 from datetime import datetime, timedelta, timezone
 from email import policy
 from email.message import EmailMessage
@@ -51,15 +52,35 @@ def valid_address(value):
                 for part in local.split(".")))
 
 
-def load_config():
-    directory = os.environ.get("ATLAS_CONFIG_DIR") or os.path.expanduser("~/.config/klineatlas")
-    fd = os.open(os.path.join(directory, "mail.json"), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-    with os.fdopen(fd, "rb") as stream:
-        # Validate the opened file itself before reading. O_NONBLOCK also avoids hanging on a FIFO.
+def private_file(path):
+    """Walk each component without following links, then validate the open descriptor."""
+    path = Path(path)
+    if not path.is_absolute() or ".." in path.parts or not path.name:
+        raise ValueError
+    flags = os.O_RDONLY | os.O_NOFOLLOW
+    directory = os.open("/", flags | os.O_DIRECTORY)
+    try:
+        for part in path.parts[1:-1]:
+            child = os.open(part, flags | os.O_DIRECTORY, dir_fd=directory)
+            os.close(directory)
+            directory = child
+        fd = os.open(path.name, flags | os.O_NONBLOCK, dir_fd=directory)
+    finally:
+        os.close(directory)
+    try:
         info = os.fstat(fd)
         if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
                 or stat.S_IMODE(info.st_mode) not in (0o400, 0o600) or info.st_nlink != 1):
             raise ValueError
+        return os.fdopen(fd, "rb")
+    except Exception:
+        os.close(fd)
+        raise
+
+
+def load_config():
+    directory = os.environ.get("ATLAS_CONFIG_DIR") or os.path.expanduser("~/.config/klineatlas")
+    with private_file(Path(directory) / "mail.json") as stream:
         config = read_object(stream, 16384, {
             "host", "port", "mode", "user", "password", "sender", "recipient",
         })
@@ -73,8 +94,9 @@ def load_config():
             raise ValueError
     pin = os.environ.get("ATLAS_PIN")
     if pin:
-        with open(pin, encoding="ascii") as pinned:
-            if pinned.read(256).strip() != config["recipient"]:
+        with private_file(pin) as pinned:
+            raw = pinned.read(257)
+            if len(raw) > 256 or raw.decode("ascii").strip() != config["recipient"]:
                 raise ValueError
     return config
 
